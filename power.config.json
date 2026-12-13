@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "appId": "5f61b8cd-b903-4874-b364-a0b22767d54b",
+  "appDisplayName": "Tender App",
+  "region": "prod",
+  "environmentId": "9ce6fb09-5b63-e9f4-9185-b707b4b3425e",
+  "description": "Tender management app",
+  "buildPath": "./dist",
+  "buildEntryPoint": "index.html",
+  "localAppUrl": "http://localhost:3000",
+  "logoPath": "Default",
+  "connectionReferences": {},
+  "databaseReferences": {}
+}

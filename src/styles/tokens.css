@@ -1,0 +1,112 @@
+/* Design tokens — every component reads these; never hard-code colors. */
+:root {
+  --primary: #0f5c4b;
+  --accent: #1a7560;
+  --accent-bg: #e1f1eb;
+  --ink: #10241e;
+  --muted: #64766e;
+  --line: #dbe5e0;
+  --card: #ffffff;
+  --bg: #eef3f1;
+  --input-bg: #f3f8f6;
+  --ok: #1f7a4d;   --okbg: #e2f2e9;
+  --warn: #8a6420; --warnbg: #f4ecda;
+  --bad: #a33a3a;  --badbg: #f6e4e2;
+  --info: #2f5d7d; --infobg: #e4edf3;
+  --shadow: 0 1px 2px rgba(16,36,30,.05), 0 10px 28px rgba(16,36,30,.06);
+  --hover-bg: #f3f8f6;
+  --hover-border: var(--accent);
+  --hover-btn-primary: #0b4a3c;
+
+  --shell-bg: #f7faf9; --shell-line: #e3ebe7; --shell-text: #3d4f48; --shell-text-strong: #10241e;
+  --shell-muted: #8a9a93; --shell-hover: #edf4f1; --shell-active-bg: #e1f1eb; --shell-accent: #0f5c4b;
+  --topbar-bg: rgba(238,243,241,.86);
+
+  /* derived tokens (theme-specific values below) */
+  --on-primary: #ffffff;
+  --input-focus-bg: #ffffff;
+  --table-head-bg: var(--input-bg);
+  --placeholder: var(--muted);
+  --picker-icon-filter: none;
+  --selection: rgba(26,117,96,.28);
+  --scroll-thumb: rgba(26,117,96,.35);
+  --scroll-thumb-hover: rgba(26,117,96,.6);
+  --skeleton-a: #e6efeb;
+  --skeleton-b: #f1f6f4;
+  --brand-gradient: linear-gradient(145deg, #1a7560, #0b4a3c);
+  --brand-shadow: 0 4px 12px rgba(26,117,96,.28);
+  --dropdown-shadow: 0 16px 40px rgba(16,36,30,.16);
+  --drawer-shadow: -8px 0 40px rgba(16,36,30,.18);
+  --modal-shadow: 0 20px 60px rgba(0,0,0,.3);
+  --scrim: rgba(16,36,30,.4);
+  --modal-scrim: rgba(8,20,16,.5);
+
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Outfit", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --ease: cubic-bezier(.4,0,.2,1);
+  --t-fast: .13s;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --primary: #3fb593; --accent: #4cae92; --accent-bg: rgba(26,117,96,.2);
+  --ink: #e3ebe8; --muted: #8ea19a; --line: #26332f;
+  --card: #16211e; --bg: #0f1715; --input-bg: #121c19;
+  --ok: #7fbf85; --okbg: rgba(63,92,60,.28);
+  --warn: #dba25b; --warnbg: rgba(176,106,31,.24);
+  --bad: #e2807f; --badbg: rgba(176,54,54,.26);
+  --info: #82bce0; --infobg: rgba(47,93,125,.26);
+  --shadow: 0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.35);
+  --hover-bg: rgba(255,255,255,.06); --hover-btn-primary: #62c9a9;
+  --shell-bg: #121c19; --shell-line: #22302b; --shell-text: #b4c4be; --shell-text-strong: #e3ebe8;
+  --shell-muted: #6f827b; --shell-hover: rgba(255,255,255,.05); --shell-active-bg: rgba(63,181,147,.16); --shell-accent: #3fb593;
+  --topbar-bg: rgba(15,23,21,.86);
+
+  --on-primary: #16211e;
+  --input-focus-bg: #1a2623;
+  --table-head-bg: #1a2623;
+  --placeholder: #6d7f78;
+  --picker-icon-filter: invert(1);
+  --selection: rgba(63,181,147,.35);
+  --skeleton-a: #1d2a26;
+  --skeleton-b: #24332e;
+  --dropdown-shadow: 0 16px 40px rgba(0,0,0,.45);
+  --drawer-shadow: -8px 0 40px rgba(0,0,0,.45);
+  --scrim: rgba(0,0,0,.5);
+  --modal-scrim: rgba(0,0,0,.6);
+
+  color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+input, select, textarea, button { font-family: inherit; font-size: inherit; color: inherit; }
+h1, h2, h3, h4 { font-family: var(--font-head); margin: 0; color: var(--ink); }
+::selection { background: var(--selection); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus:not(:focus-visible) { outline: none; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 20px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+.mono { font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

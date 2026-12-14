@@ -2,7 +2,7 @@
 import type { Project, ProjectTree } from './types'
 import type { Budget } from './budget'
 import type { Mep } from './workspace'
-import { Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
+import { ApprovalStatus, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
 import type { Cell, Sheet } from '../lib/xlsx'
 
 export type ReportType = 'boq' | 'specs' | 'requirements' | 'summary'
@@ -17,7 +17,8 @@ export const REPORT_TYPES: { id: ReportType; label: string; file: string }[] = [
 
 export interface Column { header: string; width?: number; money?: boolean; num?: boolean }
 /** A preview row; `kind` marks group headings and subtotals (bold in preview and export). */
-export interface ReportRow { cells: Cell[]; kind?: 'group' | 'subtotal' }
+/** `meta` rows are label/value pairs above the lines (e.g. the Design Intake row, #81267 AC-03). */
+export interface ReportRow { cells: Cell[]; kind?: 'group' | 'subtotal' | 'meta' }
 export interface Report { type: ReportType; title: string; columns: Column[]; rows: ReportRow[]; footer: Cell[][]; note?: string }
 
 interface Ctx { project: Project; tree: ProjectTree; budget?: Budget; meps: Map<string, Mep>; refCodes: Map<string, string> }
@@ -82,13 +83,19 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
   const excluded = (c.budget?.lines ?? []).filter((b) => b.status !== 'Priced').length
   const total = c.budget?.requiredTotal ?? 0
   const note = excluded ? `${excluded} line(s) without an approved price are excluded from totals` : undefined
+  // #81267 AC-03: the project's Design Intake status heads the tender summary.
+  const p = c.project
+  const files = c.tree.sourceFiles.length
+  const meta: ReportRow[] = [
+    { kind: 'meta', cells: ['Design Intake', [label(ApprovalStatus, p.approvalStatus) || 'No approval status', p.designRevision ? `Design Revision ${p.designRevision}` : 'No design revision', `${files} source file${files === 1 ? '' : 's'}`].join(' · ')] },
+  ]
 
   if (view === 'room') {
     const columns: Column[] = [
       { header: 'Department / Room', width: 26 }, { header: 'Ref ID', width: 10 }, { header: 'Equipment', width: 30 }, { header: 'Required Qty', width: 12, num: true },
-      { header: `Landed Unit Cost (${cur})`, width: 18, money: true }, { header: 'Required Total', width: 18, money: true }, { header: 'Data Status', width: 22 },
+      { header: cur ? `Landed Unit Cost (${cur})` : 'Landed Unit Cost', width: 18, money: true }, { header: 'Required Total', width: 18, money: true }, { header: 'Data Status', width: 22 },
     ]
-    const rows: ReportRow[] = []
+    const rows: ReportRow[] = [...meta]
     let roomId = ''
     let sub = 0
     const flush = (name: string) => { rows.push({ kind: 'subtotal', cells: [`Subtotal ${name}`, null, null, null, null, sub, null] }); sub = 0 }
@@ -111,7 +118,7 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
   // Price-per-Item: one row per governed item (or manual line name) summed across rooms.
   const columns: Column[] = [
     { header: 'Ref ID', width: 10 }, { header: 'Equipment', width: 30 }, { header: 'Rooms', width: 8, num: true }, { header: 'Required Qty', width: 12, num: true },
-    { header: `Landed Unit Cost (${cur})`, width: 18, money: true }, { header: 'Required Total', width: 18, money: true }, { header: 'Data Status', width: 22 },
+    { header: cur ? `Landed Unit Cost (${cur})` : 'Landed Unit Cost', width: 18, money: true }, { header: 'Required Total', width: 18, money: true }, { header: 'Data Status', width: 22 },
   ]
   const items = new Map<string, { ref: string; name: string; rooms: Set<string>; qty: number; unit?: number; total: number; priced: boolean; status: string }>()
   for (const { r, l } of lines) {
@@ -123,9 +130,9 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
     if (b?.status === 'Priced') { it.unit = b.unitCost; it.total += b.requiredTotal ?? 0 } else { it.priced = false; it.status = b?.status ?? 'Missing approved price' }
     items.set(key, it)
   }
-  const rows: ReportRow[] = [...items.values()].sort((a, b) => a.name.localeCompare(b.name)).map((it) => ({
+  const rows: ReportRow[] = [...meta, ...[...items.values()].sort((a, b) => a.name.localeCompare(b.name)).map((it) => ({
     cells: [it.ref, it.name, it.rooms.size, it.qty, it.priced ? it.unit ?? null : null, it.priced ? it.total : null, it.status],
-  }))
+  }))]
   return { type, title: `${title} · Price-per-Item`, columns, rows, footer: [['Total (priced lines)', null, null, null, null, total, null]], note }
 }
 

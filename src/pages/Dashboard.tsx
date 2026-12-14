@@ -4,9 +4,10 @@ import {
   ArrowRight, Boxes, Building, CircleCheck, CircleDashed, DoorOpen, FileStack, Hospital, Info, Plus, RefreshCw, ShieldCheck,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, Currency, PRICE_STATUS, ProjectType, label } from '../data/choices'
+import { APPROVAL, ApprovalStatus, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
 import { latestApproved, listPrices, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
+import { listAllOffers, type Offer } from '../data/offers'
 import type { EquipmentLine } from '../data/types'
 import type { PageId } from '../screens'
 import { PAGE_ICONS } from '../components/pageIcons'
@@ -20,11 +21,21 @@ interface Unresolved { line: EquipmentLine; room: string; department: string; re
 export function Dashboard({ onNavigate }: Props) {
   const { project, projects, projectsLoading, tree, treeLoading, error, reloadTree } = useProjects()
   const [prices, setPrices] = useState<PriceRecord[]>()
+  const [offers, setOffers] = useState<Offer[]>()
   useEffect(() => {
     let alive = true
     listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch(() => { if (alive) setPrices([]) })
+    listAllOffers().then((o) => { if (alive) setOffers(o) }).catch(() => { if (alive) setOffers([]) })
     return () => { alive = false }
   }, [])
+  // Offer/evaluation status for this project's equipment lines (#84134).
+  const offerStats = useMemo(() => {
+    if (!offers) return undefined
+    const lineIds = new Set(tree.lines.filter((l) => !l.isRemoved).map((l) => l.id))
+    const mine = offers.filter((o) => o.lineId && lineIds.has(o.lineId))
+    const count = (st: number) => mine.filter((o) => o.status === st).length
+    return { total: mine.length, pending: count(OFFER_STATUS.Pending), approved: count(OFFER_STATUS.Approved), rejected: count(OFFER_STATUS.Rejected) }
+  }, [offers, tree])
 
   const stats = useMemo(() => {
     const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
@@ -112,8 +123,10 @@ export function Dashboard({ onNavigate }: Props) {
             detail={budget ? `Required Total ${budget.currency != null ? `${Currency[budget.currency]} ` : ''}${budget.requiredTotal.toLocaleString('en-US')}` : ''}
           />
           <StageCard
-            n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate} tone="none"
-            status="Not connected yet" detail="Needs the Offer and Evaluation tables (step 8)"
+            n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate}
+            tone={!offerStats?.total ? 'none' : offerStats.pending ? 'warn' : 'ok'}
+            status={!offerStats ? 'Loading…' : !offerStats.total ? 'No offers yet' : offerStats.pending ? `${offerStats.pending} pending Biomedical evaluation` : 'All offers evaluated'}
+            detail={offerStats?.total ? `${offerStats.total} offer${offerStats.total === 1 ? '' : 's'} · ${offerStats.approved} approved · ${offerStats.rejected} rejected` : 'Offers submitted against this project\'s equipment'}
           />
         </div>
       </section>

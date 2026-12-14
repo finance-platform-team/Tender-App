@@ -77,7 +77,7 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
       <section className="table-card">
         <div className="card-body report-controls">
           <Field label="Report Type">
-            <select className="input" value={type} onChange={(e) => setType(e.target.value as ReportType)}>
+            <select className="input" value={type} onChange={(e) => { setType(e.target.value as ReportType); setPreviewed(undefined) }}>
               {REPORT_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
             </select>
           </Field>
@@ -103,7 +103,7 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
               <span className="kpi-icon tint-accent"><FileSpreadsheet /></span>
               <div style={{ minWidth: 0 }}>
                 <h2 className="section-title" style={{ margin: 0 }}>{report.title}</h2>
-                <div className="page-sub">{report.rows.filter((r) => !r.kind).length} row(s) · {reportFileName(project, report.type)}{report.note ? ` · ${report.note}` : ''}</div>
+                <div className="page-sub">{report.rows.filter((r) => !r.kind).length} line(s) · {reportFileName(project, report.type)}{report.note ? ` · ${report.note}` : ''}</div>
               </div>
             </div>
             {report.rows.length === 0 ? (
@@ -119,6 +119,8 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
                       <tr key={i} className={r.kind ? `report-${r.kind}` : ''}>
                         {r.kind === 'group'
                           ? <td colSpan={report.columns.length}>{r.cells[0]}</td>
+                          : r.kind === 'meta'
+                          ? <><td className="cell-name">{r.cells[0]}</td><td colSpan={report.columns.length - 1}>{r.cells[1]}</td></>
                           : r.cells.map((v, j) => <td key={j} className={report.columns[j].money || report.columns[j].num ? 'r nowrap' : ''}>{fmtNum(v, report.columns[j].money)}</td>)}
                       </tr>
                     ))}

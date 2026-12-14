@@ -40,9 +40,28 @@ export interface Access {
 
 const TENDER = { planner: 'Tender Project Planner', biomed: 'Tender Biomedical Engineer', supply: 'Tender Supply Chain Officer', commercial: 'Tender Commercial Officer' }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** The signed-in user's systemuser id. Some hosts omit systemUserId, so fall back to the Entra object id, then the UPN. */
+async function currentUserId(): Promise<string | undefined> {
+  const { user } = await getContext()
+  if (user.systemUserId && GUID.test(user.systemUserId)) return user.systemUserId
+  const filters: string[] = []
+  if (user.objectId && GUID.test(user.objectId)) filters.push(`azureactivedirectoryobjectid eq ${user.objectId}`)
+  if (user.userPrincipalName) {
+    const upn = user.userPrincipalName.replace(/'/g, "''")
+    filters.push(`domainname eq '${upn}'`, `internalemailaddress eq '${upn}'`)
+  }
+  for (const filter of filters) {
+    const r = await SystemusersService.getAll({ select: ['systemuserid'], filter: `${filter} and isdisabled eq false`, top: 1 })
+    const id = r.success ? (r.data?.[0] as unknown as Row | undefined)?.systemuserid : undefined
+    if (id) return String(id)
+  }
+  return undefined
+}
+
 export async function loadAccess(): Promise<Access> {
-  const ctx = await getContext()
-  const userId = ctx.user.systemUserId
+  const userId = await currentUserId()
   if (!userId) return { roles: [], canSubmit: false, canEvaluate: false, note: 'Could not identify your Dataverse user.' }
   const rows = unwrap(await RolesService.getAll({
     select: ['name'], filter: `systemuserroles_association/any(u:u/systemuserid eq ${userId})`,

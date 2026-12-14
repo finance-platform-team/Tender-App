@@ -1,0 +1,330 @@
+// FR-01 / #84133 — Create New BOQ Planning Project
+// FR-03 / #81267 — Register Project Setup and Approved Source in Design Intake
+import { useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, FilePlus, FileStack, FolderPlus, Hospital, Plus, Save, Upload } from 'lucide-react'
+import { useProjects } from '../data/projectStore'
+import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label, options } from '../data/choices'
+import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
+import type { Project } from '../data/types'
+import type { PageId } from '../screens'
+import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
+import { useToast } from '../components/hooks'
+
+interface Props { onNavigate: (p: PageId) => void }
+
+const approvalTone = (v?: number): Tone =>
+  v === APPROVAL.Approved ? 'ok' : v === APPROVAL.Returned ? 'bad' : v === APPROVAL.Pending ? 'warn' : 'none'
+
+export function DesignIntake({ onNavigate }: Props) {
+  const { project, projects, projectsLoading } = useProjects()
+  const [creating, setCreating] = useState(false)
+  const { toast, node: toastNode } = useToast()
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Design Intake</h1>
+          <p className="page-sub">Create a BOQ planning project and register the approved setup and design source it is planned from.</p>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New Project</button>
+        </div>
+      </div>
+
+      {!project ? (
+        <section className="table-card">
+          <EmptyState
+            icon={<Hospital />}
+            title={projectsLoading ? 'Loading projects…' : 'No projects yet'}
+            action={!projectsLoading && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> Create a project</button>}
+          >
+            {!projectsLoading && 'Start a project blank, copied from an existing baseline, or with the design upload deferred.'}
+          </EmptyState>
+        </section>
+      ) : (
+        <>
+          <ProjectSetup key={project.id} project={project} onNavigate={onNavigate} toast={toast} />
+          <SourceFiles project={project} toast={toast} />
+        </>
+      )}
+
+      <CreateProjectDrawer
+        open={creating}
+        projects={projects}
+        onClose={() => setCreating(false)}
+        onCreated={() => { setCreating(false); toast('Project created successfully') }}
+      />
+      {toastNode}
+    </div>
+  )
+}
+
+/* ---------- FR-01: create project ---------- */
+
+const MODES: { id: CreationMode; label: string; hint: string }[] = [
+  { id: 'blank', label: 'Blank Project', hint: 'Start with an empty structure and register the design now.' },
+  { id: 'baseline', label: 'Copy from Baseline Project', hint: 'Copies the department / room / equipment tree only. Offers and evaluations are not copied.' },
+  { id: 'later', label: 'Upload Design Later', hint: 'Create the project without a source file. You can still plan in Project Workspace.' },
+]
+
+interface CreateProps { open: boolean; projects: Project[]; onClose: () => void; onCreated: () => void }
+
+function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps) {
+  const { setProjects, selectProject } = useProjects()
+  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', date: today(), baselineId: '' })
+  const [f, setF] = useState(blank)
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState<string>()
+  const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
+  const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const name = f.name.trim()
+    // AC-03: required fields
+    if (!name || !f.hospital.trim() || !f.date) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
+    // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
+    if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
+    if (f.mode === 'baseline' && !f.baselineId) { setErr('Select the Source Baseline project to copy'); return }
+
+    setBusy('Creating project…')
+    try {
+      const created = await createProject({
+        mode: f.mode, name, hospital: f.hospital, creationDate: f.date,
+        country: f.country ? Number(f.country) : undefined,
+        projectType: f.projectType ? Number(f.projectType) : undefined,
+        budgetCurrency: f.currency ? Number(f.currency) : undefined,
+        baselineId: f.baselineId || undefined,
+      }, setBusy)
+      setProjects((list) => [...list, created].sort((a, b) => a.name.localeCompare(b.name)))
+      selectProject(created.id) // AC-01: navigate to the new project
+      setF(blank())
+      onCreated()
+    } catch (ex) {
+      const msg = (ex as Error).message
+      setErr(/duplicate|already exists|key/i.test(msg) ? `A project named ${name} already exists` : msg)
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <Drawer
+      open={open} title="New BOQ Planning Project" icon={<FolderPlus />} onClose={close}
+      footer={<>
+        <button className="btn" type="button" onClick={close} disabled={!!busy}>Cancel</button>
+        <button className="btn btn-primary" type="submit" form="create-project" disabled={!!busy}>{busy ? busy : 'Create Project'}</button>
+      </>}
+    >
+      <form id="create-project" className="form-grid" onSubmit={submit} noValidate>
+        <div className="field">
+          <span className="field-label">Creation Mode</span>
+          <div className="mode-list" role="radiogroup" aria-label="Creation Mode">
+            {MODES.map((m) => (
+              <label key={m.id} className={`mode-option${f.mode === m.id ? ' on' : ''}`}>
+                <input type="radio" name="mode" value={m.id} checked={f.mode === m.id} onChange={() => set('mode', m.id)} />
+                <span><span className="mode-label">{m.label}</span><span className="field-hint">{m.hint}</span></span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {f.mode === 'baseline' && (
+          <Field label="Source Baseline" required>
+            <select className="input" value={f.baselineId} onChange={(e) => set('baselineId', e.target.value)}>
+              <option value="">Select a project…</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+        )}
+
+        <Field label="Project Name" required>
+          <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus />
+        </Field>
+        <Field label="Hospital" required>
+          <input className="input" value={f.hospital} onChange={(e) => set('hospital', e.target.value)} maxLength={200} />
+        </Field>
+        <div className="form-row">
+          <Field label="Country">
+            <Select value={f.country} onChange={(v) => set('country', v)} map={Country} />
+          </Field>
+          <Field label="Project Type">
+            <Select value={f.projectType} onChange={(v) => set('projectType', v)} map={ProjectType} />
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Budget Currency">
+            <Select value={f.currency} onChange={(v) => set('currency', v)} map={Currency} />
+          </Field>
+          <Field label="Creation Date" required>
+            <input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} />
+          </Field>
+        </div>
+        {err && <div className="form-error" role="alert">{err}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-03: project setup ---------- */
+
+function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavigate: (p: PageId) => void; toast: (t: string) => void }) {
+  const { setProjects } = useProjects()
+  const init = () => ({
+    code: project.code, hospital: project.hospital, country: project.country?.toString() ?? '',
+    revision: project.designRevision, approval: project.approvalStatus?.toString() ?? '',
+  })
+  const [f, setF] = useState(init)
+  const [saved, setSaved] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string>()
+  const set = (k: keyof ReturnType<typeof init>, v: string) => { setF((x) => ({ ...x, [k]: v })); setSaved(false); setErr(undefined) }
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!f.hospital.trim()) { setErr('Enter the Hospital to continue'); return }
+    setBusy(true)
+    try {
+      const input = {
+        code: f.code, hospital: f.hospital, designRevision: f.revision,
+        country: f.country ? Number(f.country) : undefined,
+        approvalStatus: f.approval ? Number(f.approval) : undefined,
+      }
+      await saveProjectSetup(project.id, input)
+      setProjects((list) => list.map((p) => (p.id === project.id ? {
+        ...p, code: input.code.trim(), hospital: input.hospital.trim(), designRevision: input.designRevision.trim(),
+        country: input.country, approvalStatus: input.approvalStatus,
+      } : p)))
+      setSaved(true)
+      toast('Project setup saved')
+    } catch (ex) {
+      setErr((ex as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="table-card">
+      <div className="card-head">
+        <span className="kpi-icon tint-accent"><Hospital /></span>
+        <div style={{ minWidth: 0 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Project Setup — {project.name}</h2>
+          <div className="page-sub">
+            Created {project.creationDate ?? '—'}{project.projectType != null ? ` · ${label(ProjectType, project.projectType)}` : ''}
+            {project.budgetCurrency != null ? ` · ${label(Currency, project.budgetCurrency)}` : ''}
+          </div>
+        </div>
+        <StatusPill tone={approvalTone(project.approvalStatus)}>{label(ApprovalStatus, project.approvalStatus) || 'No approval status'}</StatusPill>
+      </div>
+      <form className="form-grid card-body" onSubmit={save} noValidate>
+        <div className="form-row three">
+          <Field label="Project Code"><input className="input" value={f.code} onChange={(e) => set('code', e.target.value)} maxLength={100} /></Field>
+          <Field label="Hospital" required><input className="input" value={f.hospital} onChange={(e) => set('hospital', e.target.value)} maxLength={200} /></Field>
+          <Field label="Country"><Select value={f.country} onChange={(v) => set('country', v)} map={Country} /></Field>
+        </div>
+        <div className="form-row three">
+          <Field label="Design Revision" hint='For example "R02"'><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} maxLength={50} /></Field>
+          <Field label="Approval Status"><Select value={f.approval} onChange={(v) => set('approval', v)} map={ApprovalStatus} /></Field>
+        </div>
+        {err && <div className="form-error" role="alert">{err}</div>}
+        <div className="form-actions">
+          <button className="btn btn-primary" type="submit" disabled={busy || saved}><Save /> {busy ? 'Saving…' : 'Save Project Setup'}</button>
+          <button className="btn" type="button" onClick={() => onNavigate('workspace')} disabled={!saved} title={saved ? undefined : 'Save the project setup first'}>
+            Continue to Project Workspace <ArrowRight />
+          </button>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+/* ---------- FR-03 AC-02: source files ---------- */
+
+function SourceFiles({ project, toast }: { project: Project; toast: (t: string) => void }) {
+  const { tree, treeLoading, setTree } = useProjects()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string>()
+
+  const upload = async (file?: File) => {
+    if (!file) return
+    setErr(undefined)
+    if (file.size > MAX_SOURCE_FILE_BYTES) { setErr('File exceeds the 10 MB limit'); return }
+    setBusy(true)
+    try {
+      const sf = await addSourceFile(project.id, file, project.designRevision)
+      setTree((t) => ({ ...t, sourceFiles: [sf, ...t.sourceFiles] }))
+      toast(`${file.name} uploaded`)
+    } catch (ex) {
+      setErr((ex as Error).message)
+    } finally {
+      setBusy(false)
+      if (input.current) input.current.value = ''
+    }
+  }
+
+  return (
+    <section className="table-card">
+      <div className="card-head">
+        <span className="kpi-icon tint-accent"><FileStack /></span>
+        <div style={{ minWidth: 0 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Source Files</h2>
+          <div className="page-sub">
+            Design and room-schedule files, recorded against the Design Revision {project.designRevision ? <b>{project.designRevision}</b> : '(none saved yet)'}. Max 10 MB.
+          </div>
+        </div>
+        <input ref={input} type="file" hidden onChange={(e) => void upload(e.target.files?.[0])} />
+        <button className="btn" onClick={() => input.current?.click()} disabled={busy} style={{ marginLeft: 'auto' }}>
+          <Upload /> {busy ? 'Uploading…' : 'Upload File'}
+        </button>
+      </div>
+      {err && <div className="form-error card-msg" role="alert">{err}</div>}
+      {tree.sourceFiles.length === 0 ? (
+        <EmptyState icon={<FilePlus />} title={treeLoading ? 'Loading files…' : 'No source files'}>
+          {!treeLoading && 'Upload the approved design or room schedule this BOQ is based on.'}
+        </EmptyState>
+      ) : (
+        <div className="table-scroll">
+          <table className="data static">
+            <thead><tr><th>File</th><th>Design Revision</th><th>Upload Date</th></tr></thead>
+            <tbody>
+              {tree.sourceFiles.map((s) => (
+                <tr key={s.id}>
+                  <td className="cell-name">{s.name}</td>
+                  <td>
+                    {s.designRevision || '—'}
+                    {project.designRevision && s.designRevision === project.designRevision && <> <StatusPill tone="ok">Current</StatusPill></>}
+                  </td>
+                  <td className="nowrap">{s.uploadDate ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/* ---------- small form helpers ---------- */
+
+function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}{required && <span className="req">*</span>}</span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  )
+}
+
+function Select({ value, onChange, map }: { value: string; onChange: (v: string) => void; map: Record<number, string> }) {
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Select…</option>
+      {options(map).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  )
+}

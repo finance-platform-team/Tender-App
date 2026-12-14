@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
-import type { Tone } from '../tenders'
 import { useEscape } from './hooks'
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'accent' | 'none'
 
 export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`status tint-${tone}`}>{children}</span>
@@ -44,4 +45,3 @@ export function Drawer({ open, title, icon, onClose, children, footer }: DrawerP
     </>
   )
 }
-

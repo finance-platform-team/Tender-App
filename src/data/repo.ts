@@ -1,0 +1,155 @@
+// Read access to the Tender BOQ tables. Writes are added screen by screen.
+import type { IOperationResult } from '@microsoft/power-apps/data'
+import {
+  Cr603_chklst_departmentsesService, Tnd_boqprojectsService, Tnd_projectdepartmentsService,
+  Tnd_roomequipmentlinesService, Tnd_roomsService, Tnd_sourcefilesService,
+} from '../generated'
+import type { Tnd_boqprojects } from '../generated/models/Tnd_boqprojectsModel'
+import type { Tnd_projectdepartments } from '../generated/models/Tnd_projectdepartmentsModel'
+import type { Tnd_rooms } from '../generated/models/Tnd_roomsModel'
+import type { Tnd_roomequipmentlines } from '../generated/models/Tnd_roomequipmentlinesModel'
+import type { Tnd_sourcefiles } from '../generated/models/Tnd_sourcefilesModel'
+import type { Cr603_chklst_departmentses } from '../generated/models/Cr603_chklst_departmentsesModel'
+import { toChoice } from './choices'
+import type { DepartmentMaster, EquipmentLine, Project, ProjectDepartment, ProjectTree, Room, SourceFile } from './types'
+
+/** Returns data or throws a readable error. */
+export function unwrap<T>(r: IOperationResult<T>, what: string): T {
+  if (!r.success) {
+    const msg = (r.error as { message?: string } | undefined)?.message ?? 'Unknown error'
+    throw new Error(`${what}: ${msg}`)
+  }
+  return r.data
+}
+
+/** Value for a "Lookup@odata.bind" field. */
+export const bind = (entitySet: string, id: string) => `/${entitySet}(${id})`
+
+type Row = Record<string, unknown>
+const str = (r: Row, k: string) => (r[k] == null ? '' : String(r[k]))
+const num = (r: Row, k: string) => (r[k] == null || r[k] === '' ? 0 : Number(r[k]))
+const lookup = (r: Row, k: string) => (r[`_${k}_value`] as string | undefined) || undefined
+const day = (v: unknown) => (v ? String(v).slice(0, 10) : undefined)
+
+/** OData "field eq a or field eq b …" in chunks, to stay under URL limits. */
+function chunks(ids: string[], size = 40): string[][] {
+  const out: string[][] = []
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size))
+  return out
+}
+const anyOf = (field: string, ids: string[]) => ids.map((id) => `${field} eq ${id}`).join(' or ')
+
+const ACTIVE = 'statecode eq 0'
+
+export function toProject(x: Tnd_boqprojects): Project {
+  const r = x as unknown as Row
+  return {
+    id: x.tnd_boqprojectid,
+    name: str(r, 'tnd_name'),
+    code: str(r, 'tnd_projectcode'),
+    hospital: str(r, 'tnd_hospital'),
+    country: toChoice(r.tnd_country),
+    projectType: toChoice(r.tnd_projecttype),
+    budgetCurrency: toChoice(r.tnd_budgetcurrency),
+    creationDate: day(r.tnd_creationdate),
+    designIntakeMode: toChoice(r.tnd_designintakemode),
+    designRevision: str(r, 'tnd_designrevision'),
+    approvalStatus: toChoice(r.tnd_approvalstatus),
+    sourceBaselineId: lookup(r, 'tnd_sourcebaselineproject'),
+  }
+}
+
+function toProjectDepartment(x: Tnd_projectdepartments): ProjectDepartment {
+  const r = x as unknown as Row
+  return {
+    id: x.tnd_projectdepartmentid,
+    projectId: lookup(r, 'tnd_project') ?? '',
+    departmentId: lookup(r, 'tnd_department') ?? '',
+    departmentName: str(r, 'tnd_departmentname') || str(r, 'tnd_name'),
+    floor: str(r, 'tnd_floor'),
+  }
+}
+
+function toRoom(x: Tnd_rooms): Room {
+  const r = x as unknown as Row
+  return {
+    id: x.tnd_roomid,
+    projectDepartmentId: lookup(r, 'tnd_projectdepartment') ?? '',
+    roomMark: str(r, 'tnd_roommark') || str(r, 'tnd_name'),
+    remarkableSpot: str(r, 'tnd_remarkablespot'),
+    beds: num(r, 'tnd_noofbeds'),
+  }
+}
+
+function toLine(x: Tnd_roomequipmentlines): EquipmentLine {
+  const r = x as unknown as Row
+  return {
+    id: x.tnd_roomequipmentlineid,
+    roomId: lookup(r, 'tnd_room') ?? '',
+    name: str(r, 'tnd_name'),
+    refId: lookup(r, 'tnd_deptequipref'),
+    equipmentId: lookup(r, 'tnd_equipment'),
+    equipmentType: toChoice(r.tnd_equipmenttype),
+    quantityBasis: toChoice(r.tnd_quantitybasis),
+    factor: r.tnd_factor == null ? 1 : num(r, 'tnd_factor'),
+    essentiality: toChoice(r.tnd_essentiality),
+    brand: str(r, 'tnd_brand'),
+    model: str(r, 'tnd_model'),
+    standardizedQty: num(r, 'tnd_standardizedqty'),
+    requiredQty: num(r, 'tnd_requiredqty'),
+    isRemoved: r.tnd_isremoved === true || r.tnd_isremoved === 'true',
+  }
+}
+
+function toSourceFile(x: Tnd_sourcefiles): SourceFile {
+  const r = x as unknown as Row
+  return {
+    id: x.tnd_sourcefileid,
+    projectId: lookup(r, 'tnd_project') ?? '',
+    name: str(r, 'tnd_file_name') || str(r, 'tnd_name'),
+    designRevision: str(r, 'tnd_designrevision'),
+    uploadDate: day(r.tnd_uploaddate),
+  }
+}
+
+export async function listProjects(): Promise<Project[]> {
+  const rows = unwrap(await Tnd_boqprojectsService.getAll({ filter: ACTIVE, orderBy: ['tnd_name asc'] }), 'Load projects')
+  return rows.map(toProject)
+}
+
+/** cr603_systemtag value marking the departments this app plans against. */
+export const TENDER_SYSTEM_TAG = 932100001
+
+/** Department master: only active departments whose System Tag is "Tender". */
+export async function listDepartmentMasters(): Promise<DepartmentMaster[]> {
+  const rows = unwrap(await Cr603_chklst_departmentsesService.getAll({
+    select: ['cr603_chklst_departmentsid', 'cr603_department'],
+    filter: `${ACTIVE} and cr603_systemtag eq ${TENDER_SYSTEM_TAG}`,
+    orderBy: ['cr603_department asc'],
+  }), 'Load departments')
+  return rows.map((d: Cr603_chklst_departmentses) => ({ id: d.cr603_chklst_departmentsid, name: d.cr603_department }))
+}
+
+/** Loads a project's department → room → equipment tree and its source files. */
+export async function loadProjectTree(projectId: string): Promise<ProjectTree> {
+  const [deptRows, fileRows] = await Promise.all([
+    Tnd_projectdepartmentsService.getAll({ filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_name asc'] }),
+    Tnd_sourcefilesService.getAll({ filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_uploaddate desc'] }),
+  ])
+  const departments = unwrap(deptRows, 'Load departments').map(toProjectDepartment)
+  const sourceFiles = unwrap(fileRows, 'Load source files').map(toSourceFile)
+
+  const rooms: Room[] = []
+  for (const ids of chunks(departments.map((d) => d.id))) {
+    const r = await Tnd_roomsService.getAll({ filter: `(${anyOf('_tnd_projectdepartment_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_roommark asc'] })
+    rooms.push(...unwrap(r, 'Load rooms').map(toRoom))
+  }
+
+  const lines: EquipmentLine[] = []
+  for (const ids of chunks(rooms.map((r) => r.id))) {
+    const r = await Tnd_roomequipmentlinesService.getAll({ filter: `(${anyOf('_tnd_room_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_name asc'] })
+    lines.push(...unwrap(r, 'Load equipment lines').map(toLine))
+  }
+
+  return { departments, rooms, lines, sourceFiles }
+}

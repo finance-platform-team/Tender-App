@@ -1,0 +1,173 @@
+// Writes for Design Intake (FR-01, FR-03). Each returns the app-side record so the
+// shared project state can be updated immediately, without a reload.
+import {
+  Tnd_boqprojectsService, Tnd_projectdepartmentsService, Tnd_roomequipmentlinesService, Tnd_roomsService, Tnd_sourcefilesService,
+} from '../generated'
+import { APPROVAL } from './choices'
+import { bind, loadProjectTree, unwrap } from './repo'
+import type { Project, SourceFile } from './types'
+
+// Dataverse sets owner and state on create; the generated Base types still list them as required.
+type CreateArg<S extends { create: (r: never) => unknown }> = Parameters<S['create']>[0]
+const asCreate = <S extends { create: (r: never) => unknown }>(_svc: S, rec: Record<string, unknown>) => rec as unknown as CreateArg<S>
+
+const ES = {
+  projects: 'tnd_boqprojects',
+  projectDepartments: 'tnd_projectdepartments',
+  rooms: 'tnd_rooms',
+  departments: 'cr603_chklst_departmentses',
+  references: 'tnd_deptequiprefs',
+  assets: 'cr603_assetses',
+} as const
+
+export const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export type CreationMode = 'blank' | 'baseline' | 'later'
+
+export interface NewProjectInput {
+  mode: CreationMode
+  name: string
+  hospital: string
+  country?: number
+  projectType?: number
+  budgetCurrency?: number
+  creationDate: string
+  baselineId?: string
+}
+
+const INTAKE = { Start: 932100000, Later: 932100001 } as const
+
+/** FR-01: creates the project; for a baseline copy, also duplicates its department/room/equipment tree. */
+export async function createProject(input: NewProjectInput, onProgress?: (msg: string) => void): Promise<Project> {
+  const rec: Record<string, unknown> = {
+    tnd_name: input.name.trim(),
+    tnd_hospital: input.hospital.trim(),
+    tnd_creationdate: input.creationDate,
+    tnd_designintakemode: input.mode === 'later' ? INTAKE.Later : INTAKE.Start,
+    tnd_approvalstatus: APPROVAL.Draft,
+  }
+  if (input.country != null) rec.tnd_country = input.country
+  if (input.projectType != null) rec.tnd_projecttype = input.projectType
+  if (input.budgetCurrency != null) rec.tnd_budgetcurrency = input.budgetCurrency
+  if (input.mode === 'baseline' && input.baselineId) rec['tnd_SourceBaselineProject@odata.bind'] = bind(ES.projects, input.baselineId)
+
+  const created = unwrap(await Tnd_boqprojectsService.create(asCreate(Tnd_boqprojectsService, rec)), 'Create project')
+  const project: Project = {
+    id: created.tnd_boqprojectid,
+    name: rec.tnd_name as string,
+    code: '',
+    hospital: rec.tnd_hospital as string,
+    country: input.country,
+    projectType: input.projectType,
+    budgetCurrency: input.budgetCurrency,
+    creationDate: input.creationDate,
+    designIntakeMode: rec.tnd_designintakemode as number,
+    designRevision: '',
+    approvalStatus: APPROVAL.Draft,
+    sourceBaselineId: input.mode === 'baseline' ? input.baselineId : undefined,
+  }
+
+  if (input.mode === 'baseline' && input.baselineId) await copyTree(input.baselineId, project.id, onProgress)
+  return project
+}
+
+/** AC-04: copies departments, rooms and equipment lines only; offers and evaluations are not copied. */
+async function copyTree(fromProjectId: string, toProjectId: string, onProgress?: (msg: string) => void) {
+  const src = await loadProjectTree(fromProjectId)
+  const deptMap = new Map<string, string>()
+  const roomMap = new Map<string, string>()
+  let done = 0
+  const total = src.departments.length + src.rooms.length + src.lines.length
+  const tick = () => onProgress?.(`Copying baseline structure… ${++done} of ${total}`)
+
+  for (const d of src.departments) {
+    const rec: Record<string, unknown> = {
+      tnd_name: d.departmentName,
+      tnd_floor: d.floor || undefined,
+      'tnd_Project@odata.bind': bind(ES.projects, toProjectId),
+      'tnd_Department@odata.bind': bind(ES.departments, d.departmentId),
+    }
+    const r = unwrap(await Tnd_projectdepartmentsService.create(asCreate(Tnd_projectdepartmentsService, rec)), `Copy department ${d.departmentName}`)
+    deptMap.set(d.id, r.tnd_projectdepartmentid)
+    tick()
+  }
+  for (const room of src.rooms) {
+    const pd = deptMap.get(room.projectDepartmentId)
+    if (!pd) continue
+    const rec: Record<string, unknown> = {
+      tnd_name: room.roomMark,
+      tnd_roommark: room.roomMark,
+      tnd_remarkablespot: room.remarkableSpot || undefined,
+      tnd_noofbeds: room.beds,
+      'tnd_ProjectDepartment@odata.bind': bind(ES.projectDepartments, pd),
+    }
+    const r = unwrap(await Tnd_roomsService.create(asCreate(Tnd_roomsService, rec)), `Copy room ${room.roomMark}`)
+    roomMap.set(room.id, r.tnd_roomid)
+    tick()
+  }
+  for (const l of src.lines) {
+    const roomId = roomMap.get(l.roomId)
+    if (!roomId) continue
+    const rec: Record<string, unknown> = {
+      tnd_name: l.name,
+      'tnd_Room@odata.bind': bind(ES.rooms, roomId),
+      tnd_factor: l.factor,
+      tnd_brand: l.brand || undefined,
+      tnd_model: l.model || undefined,
+      tnd_standardizedqty: l.standardizedQty,
+      tnd_requiredqty: l.requiredQty,
+      tnd_isremoved: l.isRemoved,
+    }
+    if (l.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind(ES.references, l.refId)
+    if (l.equipmentId) rec['tnd_Equipment@odata.bind'] = bind(ES.assets, l.equipmentId)
+    if (l.equipmentType != null) rec.tnd_equipmenttype = l.equipmentType
+    if (l.quantityBasis != null) rec.tnd_quantitybasis = l.quantityBasis
+    if (l.essentiality != null) rec.tnd_essentiality = l.essentiality
+    unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
+    tick()
+  }
+}
+
+export interface ProjectSetupInput {
+  code: string
+  hospital: string
+  country?: number
+  designRevision: string
+  approvalStatus?: number
+}
+
+/** FR-03 AC-01: saves the approved project setup. */
+export async function saveProjectSetup(id: string, s: ProjectSetupInput): Promise<void> {
+  const rec: Record<string, unknown> = {
+    tnd_projectcode: s.code.trim(),
+    tnd_hospital: s.hospital.trim(),
+    tnd_designrevision: s.designRevision.trim(),
+    tnd_country: s.country ?? null,
+    tnd_approvalstatus: s.approvalStatus ?? null,
+  }
+  unwrap(await Tnd_boqprojectsService.update(id, rec as Parameters<typeof Tnd_boqprojectsService.update>[1]), 'Save project setup')
+}
+
+export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024 // tnd_file MaxSizeInKB = 10240
+
+/** FR-03 AC-02: registers a source file against the project's current Design Revision. */
+export async function addSourceFile(projectId: string, file: File, designRevision: string): Promise<SourceFile> {
+  const rec: Record<string, unknown> = {
+    tnd_name: file.name,
+    tnd_designrevision: designRevision || undefined,
+    tnd_uploaddate: today(),
+    'tnd_Project@odata.bind': bind(ES.projects, projectId),
+  }
+  const created = unwrap(await Tnd_sourcefilesService.create(asCreate(Tnd_sourcefilesService, rec)), 'Register source file')
+  const id = created.tnd_sourcefileid
+  const up = await Tnd_sourcefilesService.upload(id, 'tnd_file', file, file.name)
+  if (!up.success) {
+    // Don't leave a file row without its file.
+    await Tnd_sourcefilesService.delete(id).catch(() => undefined)
+    unwrap(up, 'Upload file')
+  }
+  return { id, projectId, name: file.name, designRevision, uploadDate: rec.tnd_uploaddate as string }
+}

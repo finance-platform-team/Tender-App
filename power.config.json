@@ -10,5 +10,47 @@
   "localAppUrl": "http://localhost:3000",
   "logoPath": "Default",
   "connectionReferences": {},
-  "databaseReferences": {}
+  "databaseReferences": {
+    "default.cds": {
+      "dataSources": {
+        "assets": {
+          "entitySetName": "cr603_assetses",
+          "logicalName": "cr603_assets"
+        },
+        "boqprojects": {
+          "entitySetName": "tnd_boqprojects",
+          "logicalName": "tnd_boqproject"
+        },
+        "mep": {
+          "entitySetName": "tnd_meps",
+          "logicalName": "tnd_mep"
+        },
+        "projectdepartments": {
+          "entitySetName": "tnd_projectdepartments",
+          "logicalName": "tnd_projectdepartment"
+        },
+        "rooms": {
+          "entitySetName": "tnd_rooms",
+          "logicalName": "tnd_room"
+        },
+        "sourcefiles": {
+          "entitySetName": "tnd_sourcefiles",
+          "logicalName": "tnd_sourcefile"
+        },
+        "roomequipmentlines": {
+          "entitySetName": "tnd_roomequipmentlines",
+          "logicalName": "tnd_roomequipmentline"
+        },
+        "departmentequipmentreferences": {
+          "entitySetName": "tnd_deptequiprefs",
+          "logicalName": "tnd_deptequipref"
+        },
+        "departments": {
+          "entitySetName": "cr603_chklst_departmentses",
+          "logicalName": "cr603_chklst_departments"
+        }
+      },
+      "environmentVariableName": ""
+    }
+  }
 }

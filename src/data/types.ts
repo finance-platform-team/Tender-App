@@ -1,0 +1,70 @@
+// App-side shapes of the Tender BOQ tables (SRS §6). Mapped from the generated
+// Dataverse models in repo.ts so screens never touch raw column names.
+
+export interface Project {
+  id: string
+  name: string
+  code: string
+  hospital: string
+  country?: number
+  projectType?: number
+  budgetCurrency?: number
+  creationDate?: string // YYYY-MM-DD
+  designIntakeMode?: number
+  designRevision: string
+  approvalStatus?: number
+  sourceBaselineId?: string
+}
+
+export interface DepartmentMaster { id: string; name: string }
+
+export interface ProjectDepartment {
+  id: string
+  projectId: string
+  departmentId: string
+  departmentName: string
+  floor: string
+}
+
+export interface Room {
+  id: string
+  projectDepartmentId: string
+  roomMark: string
+  remarkableSpot: string
+  beds: number
+}
+
+export interface EquipmentLine {
+  id: string
+  roomId: string
+  name: string
+  refId?: string // DepartmentEquipmentReference; empty for a manual line
+  equipmentId?: string // Assets
+  equipmentType?: number
+  quantityBasis?: number
+  factor: number
+  essentiality?: number
+  brand: string
+  model: string
+  standardizedQty: number
+  requiredQty: number
+  isRemoved: boolean
+}
+
+export interface SourceFile {
+  id: string
+  projectId: string
+  name: string
+  designRevision: string
+  uploadDate?: string
+}
+
+/** Everything under one project, loaded together so every screen reads the same live state. */
+export interface ProjectTree {
+  departments: ProjectDepartment[]
+  rooms: Room[]
+  lines: EquipmentLine[]
+  sourceFiles: SourceFile[]
+}
+
+export const EMPTY_TREE: ProjectTree = { departments: [], rooms: [], lines: [], sourceFiles: [] }

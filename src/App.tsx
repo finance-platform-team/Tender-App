@@ -4,6 +4,12 @@ import { CommandPalette, Sidebar, Topbar, type UserInfo } from './components/she
 import { ProjectProvider } from './data/ProjectContext'
 import { Dashboard } from './pages/Dashboard'
 import { DesignIntake } from './pages/DesignIntake'
+import { ProjectWorkspace } from './pages/workspace/ProjectWorkspace'
+import { DepartmentReference } from './pages/DepartmentReference'
+import { PriceMaster } from './pages/PriceMaster'
+import { Budget } from './pages/Budget'
+import { OffersEvaluation } from './pages/OffersEvaluation'
+import { Reports } from './pages/Reports'
 import { ScreenPlaceholder } from './pages/ScreenPlaceholder'
 import { SCREENS, screen, type PageId } from './screens'
 import { readTheme, saveTheme, type Theme } from './theme'
@@ -60,6 +66,12 @@ export default function App() {
           <main>
             {page === 'dashboard' ? <Dashboard onNavigate={navigate} />
               : page === 'intake' ? <DesignIntake onNavigate={navigate} />
+              : page === 'workspace' ? <ProjectWorkspace onNavigate={navigate} />
+              : page === 'reference' ? <DepartmentReference />
+              : page === 'prices' ? <PriceMaster />
+              : page === 'budget' ? <Budget onNavigate={navigate} />
+              : page === 'offers' ? <OffersEvaluation onNavigate={navigate} />
+              : page === 'reports' ? <Reports onNavigate={navigate} />
               : <ScreenPlaceholder key={page} meta={screen(page)} />}
           </main>
         </div>

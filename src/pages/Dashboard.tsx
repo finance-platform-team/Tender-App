@@ -1,10 +1,12 @@
 // FR-02 / #84134 — View Project Command Center Dashboard.
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowRight, Boxes, Building, CircleCheck, CircleDashed, DoorOpen, FileStack, Hospital, Info, Plus, RefreshCw, ShieldCheck,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, ProjectType, label } from '../data/choices'
+import { APPROVAL, ApprovalStatus, Country, Currency, PRICE_STATUS, ProjectType, label } from '../data/choices'
+import { latestApproved, listPrices, type PriceRecord } from '../data/prices'
+import { buildBudget } from '../data/budget'
 import type { EquipmentLine } from '../data/types'
 import type { PageId } from '../screens'
 import { PAGE_ICONS } from '../components/pageIcons'
@@ -12,26 +14,39 @@ import { EmptyState, StatusPill, type Tone } from '../components/ui'
 
 interface Props { onNavigate: (p: PageId) => void }
 
-/** Why a line breaks the standards chain. Price checks join once Price Master exists (step 6). */
+/** Why a line breaks the standards chain: no governed reference and/or no approved price. */
 interface Unresolved { line: EquipmentLine; room: string; department: string; reasons: string[] }
 
 export function Dashboard({ onNavigate }: Props) {
   const { project, projects, projectsLoading, tree, treeLoading, error, reloadTree } = useProjects()
+  const [prices, setPrices] = useState<PriceRecord[]>()
+  useEffect(() => {
+    let alive = true
+    listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch(() => { if (alive) setPrices([]) })
+    return () => { alive = false }
+  }, [])
 
   const stats = useMemo(() => {
     const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
     const deptById = new Map(tree.departments.map((d) => [d.id, d]))
     const active = tree.lines.filter((l) => !l.isRemoved)
     const unresolved: Unresolved[] = active
-      .filter((l) => !l.refId)
       .map((l) => {
         const room = roomById.get(l.roomId)
         const dept = room ? deptById.get(room.projectDepartmentId) : undefined
-        return { line: l, room: room?.roomMark ?? '—', department: dept?.departmentName ?? '—', reasons: ['No governed reference'] }
+        const reasons = [
+          ...(!l.refId ? ['No governed reference'] : []),
+          ...(prices && !latestApproved(prices, l.refId) ? ['No approved price'] : []),
+        ]
+        return { line: l, room: room?.roomMark ?? '—', department: dept?.departmentName ?? '—', reasons }
       })
+      .filter((u) => u.reasons.length)
     const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
-    return { active, unresolved, beds, linked: active.length - unresolved.length }
-  }, [tree])
+    const linked = active.filter((l) => l.refId).length
+    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId)).length : 0
+    return { active, unresolved, beds, linked, priced }
+  }, [tree, prices])
+  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])
 
   if (!project) {
     return (
@@ -91,8 +106,10 @@ export function Dashboard({ onNavigate }: Props) {
             detail={`${tree.departments.length} departments · ${tree.rooms.length} rooms · ${stats.active.length} lines`}
           />
           <StageCard
-            n={3} page="budget" title="Pricing & Budget" onNavigate={onNavigate} tone="none"
-            status="Not connected yet" detail="Needs the Price Master tables (step 6)"
+            n={3} page="budget" title="Pricing & Budget" onNavigate={onNavigate}
+            tone={!budget || !stats.active.length ? 'none' : budget.exceptions ? 'warn' : 'ok'}
+            status={!budget ? 'Loading…' : !stats.active.length ? 'Nothing to price yet' : budget.exceptions ? `${budget.exceptions} line${budget.exceptions === 1 ? '' : 's'} missing a price` : 'All lines priced'}
+            detail={budget ? `Required Total ${budget.currency != null ? `${Currency[budget.currency]} ` : ''}${budget.requiredTotal.toLocaleString('en-US')}` : ''}
           />
           <StageCard
             n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate} tone="none"
@@ -109,15 +126,15 @@ export function Dashboard({ onNavigate }: Props) {
             <h2 className="section-title" style={{ margin: 0 }}>Standards-chain readiness</h2>
             <div className="page-sub">Every planned line should trace to a governed Department Equipment Reference and an Approved Price Master record.</div>
           </div>
-          <StatusPill tone={treeLoading ? 'none' : stats.unresolved.length ? 'warn' : stats.active.length ? 'info' : 'none'}>
-            {treeLoading ? 'Checking…' : stats.unresolved.length ? 'Not fully ready' : stats.active.length ? 'References complete' : 'Nothing planned yet'}
+          <StatusPill tone={treeLoading ? 'none' : stats.unresolved.length ? 'warn' : stats.active.length ? 'ok' : 'none'}>
+            {treeLoading ? 'Checking…' : stats.unresolved.length ? 'Not fully ready' : stats.active.length ? 'Ready' : 'Nothing planned yet'}
           </StatusPill>
         </div>
 
         <div className="chain">
           <ChainStep done={approved} label="Approved design source" detail={label(ApprovalStatus, project.approvalStatus) || 'No approval status'} />
           <ChainStep done={stats.active.length > 0 && !stats.unresolved.length} label="Governed reference" detail={stats.active.length ? `${stats.linked} of ${stats.active.length} lines linked` : 'No lines yet'} />
-          <ChainStep pending label="Approved price" detail="Checked once Price Master exists" />
+          <ChainStep done={stats.active.length > 0 && stats.priced === stats.active.length} label="Approved price" detail={!prices ? 'Checking…' : stats.active.length ? `${stats.priced} of ${stats.active.length} lines priced` : 'No lines yet'} />
         </div>
 
         {stats.unresolved.length > 0 && (
@@ -133,7 +150,7 @@ export function Dashboard({ onNavigate }: Props) {
                       <td className="cell-name">{u.line.name || 'Unnamed line'}</td>
                       <td className="nowrap">{u.room}</td>
                       <td>{u.department}</td>
-                      <td><StatusPill tone="warn">{u.reasons[0]}</StatusPill></td>
+                      <td><StatusPill tone="warn">{u.reasons.join(' · ')}</StatusPill></td>
                     </tr>
                   ))}
                 </tbody>

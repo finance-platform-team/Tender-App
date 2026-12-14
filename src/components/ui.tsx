@@ -26,14 +26,16 @@ interface DrawerProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** Wider panel for dense content (evaluation). */
+  wide?: boolean
 }
 
-export function Drawer({ open, title, icon, onClose, children, footer }: DrawerProps) {
+export function Drawer({ open, title, icon, onClose, children, footer, wide }: DrawerProps) {
   useEscape(open, onClose)
   return (
     <>
       <div className={`scrim${open ? ' open' : ''}`} onClick={onClose} aria-hidden="true" />
-      <aside className={`drawer${open ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label={title} aria-hidden={!open}>
+      <aside className={`drawer${wide ? ' wide' : ''}${open ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label={title} aria-hidden={!open}>
         <div className="drawer-head">
           <span className="head-icon">{icon}</span>
           <h2 className="drawer-title">{title}</h2>

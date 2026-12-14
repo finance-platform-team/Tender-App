@@ -74,6 +74,11 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
   return project
 }
 
+/** Runs fn over items, `size` at a time, so a large baseline copies in parallel without flooding the connector. */
+async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
+  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn))
+}
+
 /** AC-04: copies departments, rooms and equipment lines only; offers and evaluations are not copied. */
 async function copyTree(fromProjectId: string, toProjectId: string, onProgress?: (msg: string) => void) {
   const src = await loadProjectTree(fromProjectId)
@@ -83,7 +88,7 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
   const total = src.departments.length + src.rooms.length + src.lines.length
   const tick = () => onProgress?.(`Copying baseline structure… ${++done} of ${total}`)
 
-  for (const d of src.departments) {
+  await inBatches(src.departments, 5, async (d) => {
     const rec: Record<string, unknown> = {
       tnd_name: d.departmentName,
       tnd_floor: d.floor || undefined,
@@ -93,10 +98,10 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     const r = unwrap(await Tnd_projectdepartmentsService.create(asCreate(Tnd_projectdepartmentsService, rec)), `Copy department ${d.departmentName}`)
     deptMap.set(d.id, r.tnd_projectdepartmentid)
     tick()
-  }
-  for (const room of src.rooms) {
+  })
+  await inBatches(src.rooms, 5, async (room) => {
     const pd = deptMap.get(room.projectDepartmentId)
-    if (!pd) continue
+    if (!pd) return
     const rec: Record<string, unknown> = {
       tnd_name: room.roomMark,
       tnd_roommark: room.roomMark,
@@ -107,10 +112,10 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     const r = unwrap(await Tnd_roomsService.create(asCreate(Tnd_roomsService, rec)), `Copy room ${room.roomMark}`)
     roomMap.set(room.id, r.tnd_roomid)
     tick()
-  }
-  for (const l of src.lines) {
+  })
+  await inBatches(src.lines, 5, async (l) => {
     const roomId = roomMap.get(l.roomId)
-    if (!roomId) continue
+    if (!roomId) return
     const rec: Record<string, unknown> = {
       tnd_name: l.name,
       'tnd_Room@odata.bind': bind(ES.rooms, roomId),
@@ -128,7 +133,7 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     if (l.essentiality != null) rec.tnd_essentiality = l.essentiality
     unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
     tick()
-  }
+  })
 }
 
 export interface ProjectSetupInput {

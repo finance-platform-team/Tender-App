@@ -1,0 +1,290 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Boxes, Building, Check, DoorOpen, PencilLine, Plus, Wrench } from 'lucide-react'
+import { listDepartmentMasters } from '../../data/repo'
+import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
+import {
+  MAX_BEDS, getMep, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
+} from '../../data/workspace'
+import type { DepartmentMaster, EquipmentLine, ProjectDepartment, Room } from '../../data/types'
+import { Drawer, EmptyState, StatusPill } from '../../components/ui'
+import { ChoiceSelect, Field } from '../../components/form'
+
+const errText = (e: unknown) => (e as Error).message
+
+/* ---------- FR-04a: add department ---------- */
+
+export function DepartmentDrawer({ open, existing, onClose, onSave }: {
+  open: boolean; existing: ProjectDepartment[]; onClose: () => void
+  onSave: (master: DepartmentMaster, floor: string) => Promise<void>
+}) {
+  const [masters, setMasters] = useState<DepartmentMaster[]>()
+  const [loadErr, setLoadErr] = useState<string>()
+  const [deptId, setDeptId] = useState('')
+  const [floor, setFloor] = useState('')
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open || masters) return
+    let alive = true
+    listDepartmentMasters().then((m) => { if (alive) setMasters(m) }).catch((e) => { if (alive) setLoadErr(errText(e)) })
+    return () => { alive = false }
+  }, [open, masters])
+
+  const close = () => { if (busy) return; setDeptId(''); setFloor(''); setErr(undefined); onClose() }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const m = masters?.find((x) => x.id === deptId)
+    if (!m) { setErr('Enter a department name to continue'); return } // AC-02
+    if (existing.some((d) => d.departmentId === m.id && d.floor.trim().toLowerCase() === floor.trim().toLowerCase())) {
+      setErr(`${m.name}${floor.trim() ? ` on ${floor.trim()}` : ''} is already in this project`); return
+    }
+    setBusy(true)
+    try { await onSave(m, floor); setDeptId(''); setFloor(''); setErr(undefined) } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
+  }
+
+  return (
+    <Drawer open={open} title="Add Department" icon={<Building />} onClose={close} footer={<>
+      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="dept-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+    </>}>
+      <form id="dept-form" className="form-grid" onSubmit={submit} noValidate>
+        <Field label="Department Name" required hint="From the governed department list (System Tag: Tender).">
+          <select className="input" value={deptId} onChange={(e) => { setDeptId(e.target.value); setErr(undefined) }} disabled={!masters}>
+            <option value="">{masters ? 'Select a department…' : loadErr ? 'Could not load departments' : 'Loading…'}</option>
+            {masters?.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Floor" hint='For example "2nd Floor"'>
+          <input className="input" value={floor} onChange={(e) => setFloor(e.target.value)} maxLength={50} />
+        </Field>
+        {(err || loadErr) && <div className="form-error" role="alert">{err ?? loadErr}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-04b: add / edit room ---------- */
+
+export function RoomDrawer({ open, room, department, onClose, onSave }: {
+  open: boolean; room?: Room; department?: ProjectDepartment; onClose: () => void
+  onSave: (input: RoomInput) => Promise<void>
+}) {
+  const init = () => ({ mark: room?.roomMark ?? '', spot: room?.remarkableSpot ?? '', beds: room ? String(room.beds) : '0' })
+  const [f, setF] = useState(init)
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const set = (k: keyof ReturnType<typeof init>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
+  const close = () => { if (busy) return; setErr(undefined); onClose() }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!f.mark.trim()) { setErr('Enter a room mark to continue'); return }
+    const beds = Number(f.beds)
+    if (f.beds.trim() === '' || !Number.isInteger(beds) || beds < 0 || beds > MAX_BEDS) { setErr('Bed count must be between 0 and 300'); return } // AC-02/03
+    setBusy(true)
+    try { await onSave({ roomMark: f.mark, remarkableSpot: f.spot, beds }) } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
+  }
+
+  return (
+    <Drawer open={open} title={room ? `Edit Room ${room.roomMark}` : `Add Room${department ? ` to ${department.departmentName}` : ''}`} icon={<DoorOpen />} onClose={close} footer={<>
+      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="room-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+    </>}>
+      <form id="room-form" className="form-grid" onSubmit={submit} noValidate>
+        <Field label="Room Mark" required hint='For example "ICU-201"'>
+          <input className="input" value={f.mark} onChange={(e) => set('mark', e.target.value)} maxLength={100} autoFocus />
+        </Field>
+        <Field label="No. of Beds" required hint="0 to 300. Per-Bed equipment quantities follow this number.">
+          <input className="input" type="number" min={0} max={MAX_BEDS} step={1} value={f.beds} onChange={(e) => set('beds', e.target.value)} />
+        </Field>
+        <Field label="Remarkable Spot">
+          <input className="input" value={f.spot} onChange={(e) => set('spot', e.target.value)} maxLength={200} />
+        </Field>
+        {room && Number(f.beds) !== room.beds && (
+          <div className="field-hint">Per-Bed lines in this room will recalculate when you save.</div>
+        )}
+        {err && <div className="form-error" role="alert">{err}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-05a AC-01: add from governed standard ---------- */
+
+export function StandardDrawer({ open, room, department, lines, onClose, onAdd }: {
+  open: boolean; room?: Room; department?: ProjectDepartment; lines: EquipmentLine[]; onClose: () => void
+  onAdd: (ref: Reference) => Promise<void>
+}) {
+  const [refs, setRefs] = useState<{ deptId: string; list: Reference[] }>()
+  const [err, setErr] = useState<string>()
+  const [busyId, setBusyId] = useState<string>()
+  const masterId = department?.departmentId
+
+  useEffect(() => {
+    if (!open || !masterId || refs?.deptId === masterId) return
+    let alive = true
+    listReferences(masterId)
+      .then((list) => { if (alive) { setRefs({ deptId: masterId, list }); setErr(undefined) } })
+      .catch((e) => { if (alive) setErr(errText(e)) })
+    return () => { alive = false }
+  }, [open, masterId, refs?.deptId])
+
+  const list = refs?.deptId === masterId ? refs?.list : undefined
+  const inRoom = new Set(lines.filter((l) => l.roomId === room?.id && !l.isRemoved && l.refId).map((l) => l.refId))
+  const add = async (r: Reference) => {
+    setBusyId(r.id); setErr(undefined)
+    try { await onAdd(r) } catch (ex) { setErr(errText(ex)) } finally { setBusyId(undefined) }
+  }
+
+  return (
+    <Drawer open={open} title="Add from Governed Standard" icon={<Boxes />} onClose={onClose} footer={<button className="btn" onClick={onClose}>Done</button>}>
+      <p className="page-sub" style={{ marginTop: 0 }}>
+        Essential equipment standard for <b>{department?.departmentName ?? '—'}</b>. Quantities are calculated for {room?.roomMark} ({room?.beds ?? 0} beds).
+      </p>
+      {err && <div className="form-error" role="alert">{err}</div>}
+      {!list && !err && <div className="dropdown-empty">Loading the standard…</div>}
+      {list?.length === 0 && (
+        <EmptyState icon={<Boxes />} title="No governed standard yet">
+          No equipment is defined for {department?.departmentName} in Department Equipment Reference. Add a manual line, or define the standard first.
+        </EmptyState>
+      )}
+      <div className="pick-list">
+        {list?.map((r) => {
+          const qty = standardQty(r.quantityBasis, r.standardQty, room?.beds ?? 0)
+          const added = inRoom.has(r.id)
+          return (
+            <div className="pick-row" key={r.id}>
+              <div style={{ minWidth: 0 }}>
+                <div className="cell-name">{r.name}</div>
+                <div className="cell-sub">
+                  {r.standardQty} {label(QuantityBasis, r.quantityBasis) || 'Fixed'} → <b>{qty}</b> · {label(Essentiality, r.essentiality) || '—'}
+                  {(r.brand || r.model) && ` · ${[r.brand, r.model].filter(Boolean).join(' ')}`}
+                </div>
+              </div>
+              {added
+                ? <StatusPill tone="ok"><Check size={12} /> Added</StatusPill>
+                : <button className="btn" onClick={() => void add(r)} disabled={!!busyId}><Plus /> {busyId === r.id ? 'Adding…' : 'Add'}</button>}
+            </div>
+          )
+        })}
+      </div>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-05a AC-02: manual line ---------- */
+
+export function ManualLineDrawer({ open, room, onClose, onSave }: {
+  open: boolean; room?: Room; onClose: () => void; onSave: (i: ManualLineInput) => Promise<void>
+}) {
+  const blank = () => ({ name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' })
+  const [f, setF] = useState(blank)
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
+  const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const factor = Number(f.factor)
+    if (!f.name.trim() || !f.type) { setErr('Complete equipment name and type'); return }
+    if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
+    setBusy(true)
+    try {
+      await onSave({
+        name: f.name, equipmentType: Number(f.type), quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
+        essentiality: f.ess ? Number(f.ess) : undefined, brand: f.brand, model: f.model,
+      })
+      setF(blank())
+    } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
+  }
+
+  const preview = standardQty(f.basis ? Number(f.basis) : undefined, Number(f.factor) || 0, room?.beds ?? 0)
+  return (
+    <Drawer open={open} title="Add Manual Line" icon={<PencilLine />} onClose={close} footer={<>
+      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="manual-form" disabled={busy}>{busy ? 'Saving…' : 'Save Line'}</button>
+    </>}>
+      <form id="manual-form" className="form-grid" onSubmit={submit} noValidate>
+        <p className="page-sub" style={{ margin: 0 }}>A manual line is not linked to the governed standard, so it has no Standardized Qty or variance.</p>
+        <Field label="Equipment Name" required><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus /></Field>
+        <Field label="Equipment Type" required><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
+        <div className="form-row">
+          <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>
+          <Field label="Quantity / Ratio" hint={`Required Qty in ${room?.roomMark ?? 'this room'}: ${preview}`}>
+            <input className="input" type="number" min={0} step="any" value={f.factor} onChange={(e) => set('factor', e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
+        <div className="form-row">
+          <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
+          <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
+        </div>
+        {err && <div className="form-error" role="alert">{err}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-06: specs & MEP ---------- */
+
+export function SpecsDrawer({ line, onClose }: { line?: EquipmentLine; onClose: () => void }) {
+  const [state, setState] = useState<{ lineId: string; mep?: Mep; err?: string }>()
+  const lineId = line?.id
+  const equipmentId = line?.equipmentId
+
+  useEffect(() => {
+    if (!lineId) return
+    let alive = true
+    getMep(equipmentId)
+      .then((mep) => { if (alive) setState({ lineId, mep }) })
+      .catch((e) => { if (alive) setState({ lineId, err: errText(e) }) })
+    return () => { alive = false }
+  }, [lineId, equipmentId])
+
+  const ready = state?.lineId === lineId
+  const mep = ready ? state?.mep : undefined
+  const v = (s: string | number | undefined) => (s === undefined || s === '' ? '—' : String(s))
+
+  return (
+    <Drawer open={!!line} title={line ? `Specs & MEP — ${line.name}` : 'Specs & MEP'} icon={<Wrench />} onClose={onClose} footer={<button className="btn" onClick={onClose}>Close</button>}>
+      {line && (
+        <>
+          <h3 className="section-title">Specifications</h3>
+          <dl className="detail-list">
+            <Detail k="Equipment Type" v={label(EquipmentType, line.equipmentType) || '—'} />
+            <Detail k="Essentiality" v={label(Essentiality, line.essentiality) || '—'} />
+            <Detail k="Brand" v={v(line.brand)} />
+            <Detail k="Model" v={v(line.model)} />
+            <Detail k="Quantity Basis" v={`${line.factor} ${label(QuantityBasis, line.quantityBasis) || ''}`.trim()} />
+            <Detail k="Source" v={line.refId ? 'Governed standard' : 'Manual line'} />
+          </dl>
+          <h3 className="section-title" style={{ marginTop: 20 }}>MEP Requirements</h3>
+          {!ready && <div className="dropdown-empty">Loading…</div>}
+          {ready && state?.err && <div className="form-error" role="alert">{state.err}</div>}
+          {ready && !state?.err && !mep && <div className="readiness-note" style={{ padding: 0 }}>No mapped MEP record</div>}
+          {mep && (
+            <dl className="detail-list">
+              <Detail k="Power Supply" v={v(mep.powerSupply)} />
+              <Detail k="Power Consumption" v={v(mep.powerConsumption)} />
+              <Detail k="Data Points" v={v(mep.dataPoints)} />
+              <Detail k="Hot Water" v={v(mep.hotWater)} />
+              <Detail k="Cold Water" v={v(mep.coldWater)} />
+              <Detail k="Treatment Water" v={v(mep.treatmentWater)} />
+              <Detail k="O2 Gas" v={v(mep.o2)} />
+              <Detail k="Medical Air" v={v(mep.medicalAir)} />
+              <Detail k="Scavenging" v={v(mep.scavenging)} />
+              <Detail k="Drain" v={v(mep.drain)} />
+              <div className="full"><Detail k="Notes" v={v(mep.notes)} /></div>
+            </dl>
+          )}
+        </>
+      )}
+    </Drawer>
+  )
+}
+
+function Detail({ k, v }: { k: string; v: string }) {
+  return <div><dt>{k}</dt><dd>{v}</dd></div>
+}

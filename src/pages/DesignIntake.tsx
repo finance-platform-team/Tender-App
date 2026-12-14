@@ -1,13 +1,14 @@
 // FR-01 / #84133 — Create New BOQ Planning Project
 // FR-03 / #81267 — Register Project Setup and Approved Source in Design Intake
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, FilePlus, FileStack, FolderPlus, Hospital, Plus, Save, Upload } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label, options } from '../data/choices'
+import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
 import type { Project } from '../data/types'
 import type { PageId } from '../screens'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
+import { ChoiceSelect as Select, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
 interface Props { onNavigate: (p: PageId) => void }
@@ -161,10 +162,17 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
             <input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} />
           </Field>
         </div>
-        {err && <div className="form-error" role="alert">{err}</div>}
+        {err && <ScrollIntoView key={err}><div className="form-error" role="alert">{err}</div></ScrollIntoView>}
       </form>
     </Drawer>
   )
+}
+
+/** Brings a validation message into view when it appears below the fold of a drawer. */
+function ScrollIntoView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [])
+  return <div ref={ref}>{children}</div>
 }
 
 /* ---------- FR-03: project setup ---------- */
@@ -305,26 +313,5 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
         </div>
       )}
     </section>
-  )
-}
-
-/* ---------- small form helpers ---------- */
-
-function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="field">
-      <span className="field-label">{label}{required && <span className="req">*</span>}</span>
-      {children}
-      {hint && <span className="field-hint">{hint}</span>}
-    </label>
-  )
-}
-
-function Select({ value, onChange, map }: { value: string; onChange: (v: string) => void; map: Record<number, string> }) {
-  return (
-    <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Select…</option>
-      {options(map).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
   )
 }

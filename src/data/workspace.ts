@@ -1,0 +1,226 @@
+// Project Workspace data: departments (FR-04a), rooms (FR-04b), equipment lines
+// (FR-05a/b) and specs & MEP (FR-06).
+import {
+  Tnd_deptequiprefsService, Tnd_mepsService, Tnd_projectdepartmentsService, Tnd_roomequipmentlinesService, Tnd_roomsService,
+} from '../generated'
+import { BASIS, toChoice } from './choices'
+import { bind, unwrap } from './repo'
+import type { EquipmentLine, ProjectDepartment, Room } from './types'
+
+type Row = Record<string, unknown>
+const str = (r: Row, k: string) => (r[k] == null ? '' : String(r[k]))
+const lookup = (r: Row, k: string) => (r[`_${k}_value`] as string | undefined) || undefined
+const asRec = <T,>(rec: Row) => rec as unknown as T
+
+const ES = {
+  projects: 'tnd_boqprojects', projectDepartments: 'tnd_projectdepartments', rooms: 'tnd_rooms',
+  departments: 'cr603_chklst_departmentses', references: 'tnd_deptequiprefs', assets: 'cr603_assetses',
+} as const
+
+export const MAX_BEDS = 300
+
+/* ---------- Quantity rules ---------- */
+
+/** Standardized quantity for a line in a room: Per Bed = factor × beds; Fixed / Per Room = factor. */
+export function standardQty(basis: number | undefined, factor: number, beds: number): number {
+  return basis === BASIS.PerBed ? Math.round(factor * beds) : Math.round(factor)
+}
+
+/** Variance against the governed standard; manual lines (no reference) have none. */
+export function variance(l: Pick<EquipmentLine, 'refId' | 'standardizedQty' | 'requiredQty'>) {
+  if (!l.refId) return undefined
+  const qty = l.requiredQty - l.standardizedQty
+  const pct = l.standardizedQty ? (qty / l.standardizedQty) * 100 : undefined
+  return { qty, pct }
+}
+
+/* ---------- Governed reference & MEP (read) ---------- */
+
+export interface Reference {
+  id: string
+  refCode: string
+  departmentId: string
+  name: string
+  equipmentId?: string
+  quantityBasis?: number
+  standardQty: number
+  essentiality?: number
+  brand: string
+  model: string
+}
+
+export function toReference(r: Row): Reference {
+  return {
+    id: str(r, 'tnd_deptequiprefid'),
+    refCode: str(r, 'tnd_refequipid'),
+    departmentId: lookup(r, 'tnd_department') ?? '',
+    name: str(r, 'tnd_name') || str(r, 'tnd_equipmentname'),
+    equipmentId: lookup(r, 'tnd_equipment'),
+    quantityBasis: toChoice(r.tnd_quantitybasis),
+    standardQty: r.tnd_standardqty == null ? 1 : Number(r.tnd_standardqty),
+    essentiality: toChoice(r.tnd_essentiality),
+    brand: str(r, 'tnd_brand'),
+    model: str(r, 'tnd_model'),
+  }
+}
+
+/** Governed standard for one master department (shared across projects, SRS §6.1 correction). */
+export async function listReferences(departmentMasterId: string): Promise<Reference[]> {
+  const rows = unwrap(await Tnd_deptequiprefsService.getAll({
+    filter: `_tnd_department_value eq ${departmentMasterId} and statecode eq 0`, orderBy: ['tnd_name asc'],
+  }), 'Load department equipment reference')
+  return rows.map((x) => toReference(x as unknown as Row))
+}
+
+export interface Mep {
+  powerSupply: string; powerConsumption: string; dataPoints?: number
+  hotWater: string; coldWater: string; treatmentWater: string; o2: string; medicalAir: string; scavenging: string; drain: string
+  notes: string
+}
+
+function toMep(r: Row): Mep {
+  return {
+    powerSupply: str(r, 'tnd_powersupply'), powerConsumption: str(r, 'tnd_consumption'),
+    dataPoints: r.tnd_datapoints == null ? undefined : Number(r.tnd_datapoints),
+    hotWater: str(r, 'tnd_hotwater'), coldWater: str(r, 'tnd_coldwater'), treatmentWater: str(r, 'tnd_treatmentwater'),
+    o2: str(r, 'tnd_o2'), medicalAir: str(r, 'tnd_medicalair'), scavenging: str(r, 'tnd_scavenging'), drain: str(r, 'tnd_drain'),
+    notes: str(r, 'tnd_notes'),
+  }
+}
+
+/** FR-06: MEP record mapped to the line's equipment, or undefined ("No mapped MEP record"). */
+export async function getMep(equipmentId?: string): Promise<Mep | undefined> {
+  if (!equipmentId) return undefined
+  const rows = unwrap(await Tnd_mepsService.getAll({ filter: `_tnd_equipment_value eq ${equipmentId} and statecode eq 0`, top: 1 }), 'Load MEP requirements')
+  const r = rows[0] as unknown as Row | undefined
+  return r ? toMep(r) : undefined
+}
+
+/** All active MEP records keyed by equipment (asset) id, for reports. */
+export async function listMeps(): Promise<Map<string, Mep>> {
+  const rows = unwrap(await Tnd_mepsService.getAll({ filter: 'statecode eq 0' }), 'Load MEP requirements')
+  const m = new Map<string, Mep>()
+  for (const x of rows) {
+    const r = x as unknown as Row
+    const eq = r._tnd_equipment_value as string | undefined
+    if (eq && !m.has(eq)) m.set(eq, toMep(r))
+  }
+  return m
+}
+
+/* ---------- FR-04a: departments ---------- */
+
+export async function addDepartment(projectId: string, master: { id: string; name: string }, floor: string): Promise<ProjectDepartment> {
+  const rec: Row = {
+    tnd_name: master.name,
+    tnd_floor: floor.trim() || undefined,
+    'tnd_Project@odata.bind': bind(ES.projects, projectId),
+    'tnd_Department@odata.bind': bind(ES.departments, master.id),
+  }
+  const r = unwrap(await Tnd_projectdepartmentsService.create(asRec(rec)), 'Add department')
+  return { id: r.tnd_projectdepartmentid, projectId, departmentId: master.id, departmentName: master.name, floor: floor.trim() }
+}
+
+/* ---------- FR-04b: rooms ---------- */
+
+export interface RoomInput { roomMark: string; remarkableSpot: string; beds: number }
+
+export async function addRoom(projectDepartmentId: string, i: RoomInput): Promise<Room> {
+  const rec: Row = {
+    tnd_name: i.roomMark.trim(), tnd_roommark: i.roomMark.trim(), tnd_remarkablespot: i.remarkableSpot.trim() || undefined,
+    tnd_noofbeds: i.beds, 'tnd_ProjectDepartment@odata.bind': bind(ES.projectDepartments, projectDepartmentId),
+  }
+  const r = unwrap(await Tnd_roomsService.create(asRec(rec)), 'Add room')
+  return { id: r.tnd_roomid, projectDepartmentId, roomMark: i.roomMark.trim(), remarkableSpot: i.remarkableSpot.trim(), beds: i.beds }
+}
+
+/**
+ * Saves a room and recalculates its Per-Bed lines (FR-04b AC-04). Standardized Qty always follows
+ * the new bed count; Required Qty follows only where it was still equal to the old standard,
+ * so a planner's manual override is never lost (NFR-01).
+ */
+export async function updateRoom(room: Room, i: RoomInput, lines: EquipmentLine[]): Promise<{ room: Room; lines: EquipmentLine[] }> {
+  unwrap(await Tnd_roomsService.update(room.id, asRec({
+    tnd_name: i.roomMark.trim(), tnd_roommark: i.roomMark.trim(), tnd_remarkablespot: i.remarkableSpot.trim(), tnd_noofbeds: i.beds,
+  })), 'Save room')
+  const changed: EquipmentLine[] = []
+  if (i.beds !== room.beds) {
+    for (const l of lines) {
+      if (l.roomId !== room.id || l.quantityBasis !== BASIS.PerBed) continue
+      const newQty = standardQty(l.quantityBasis, l.factor, i.beds)
+      const oldQty = standardQty(l.quantityBasis, l.factor, room.beds)
+      const next: EquipmentLine = {
+        ...l,
+        standardizedQty: l.refId ? newQty : l.standardizedQty,
+        requiredQty: l.requiredQty === oldQty ? newQty : l.requiredQty,
+      }
+      if (next.standardizedQty === l.standardizedQty && next.requiredQty === l.requiredQty) continue
+      unwrap(await Tnd_roomequipmentlinesService.update(l.id, asRec({ tnd_standardizedqty: next.standardizedQty, tnd_requiredqty: next.requiredQty })), `Recalculate ${l.name}`)
+      changed.push(next)
+    }
+  }
+  return { room: { ...room, roomMark: i.roomMark.trim(), remarkableSpot: i.remarkableSpot.trim(), beds: i.beds }, lines: changed }
+}
+
+/* ---------- FR-05a: equipment lines ---------- */
+
+/** AC-01: adds a line from the governed standard; Standardized and Required Qty start equal. */
+export async function addLineFromReference(room: Room, ref: Reference): Promise<EquipmentLine> {
+  const qty = standardQty(ref.quantityBasis, ref.standardQty, room.beds)
+  const rec: Row = {
+    tnd_name: ref.name, 'tnd_Room@odata.bind': bind(ES.rooms, room.id), 'tnd_DeptEquipRef@odata.bind': bind(ES.references, ref.id),
+    tnd_factor: ref.standardQty, tnd_standardizedqty: qty, tnd_requiredqty: qty, tnd_isremoved: false,
+    tnd_brand: ref.brand || undefined, tnd_model: ref.model || undefined,
+  }
+  if (ref.equipmentId) rec['tnd_Equipment@odata.bind'] = bind(ES.assets, ref.equipmentId)
+  if (ref.quantityBasis != null) rec.tnd_quantitybasis = ref.quantityBasis
+  if (ref.essentiality != null) rec.tnd_essentiality = ref.essentiality
+  const r = unwrap(await Tnd_roomequipmentlinesService.create(asRec(rec)), `Add ${ref.name}`)
+  return {
+    id: r.tnd_roomequipmentlineid, roomId: room.id, name: ref.name, refId: ref.id, equipmentId: ref.equipmentId,
+    quantityBasis: ref.quantityBasis, factor: ref.standardQty, essentiality: ref.essentiality, brand: ref.brand, model: ref.model,
+    standardizedQty: qty, requiredQty: qty, isRemoved: false,
+  }
+}
+
+export interface ManualLineInput {
+  name: string; equipmentType?: number; quantityBasis?: number; factor: number; essentiality?: number; brand: string; model: string
+}
+
+/** AC-02: manual line, no governed reference (RefEquipID empty), so no standard to vary from. */
+export async function addManualLine(room: Room, i: ManualLineInput): Promise<EquipmentLine> {
+  const qty = standardQty(i.quantityBasis, i.factor, room.beds)
+  const rec: Row = {
+    tnd_name: i.name.trim(), 'tnd_Room@odata.bind': bind(ES.rooms, room.id), tnd_factor: i.factor,
+    tnd_standardizedqty: 0, tnd_requiredqty: qty, tnd_isremoved: false,
+    tnd_brand: i.brand.trim() || undefined, tnd_model: i.model.trim() || undefined,
+  }
+  if (i.equipmentType != null) rec.tnd_equipmenttype = i.equipmentType
+  if (i.quantityBasis != null) rec.tnd_quantitybasis = i.quantityBasis
+  if (i.essentiality != null) rec.tnd_essentiality = i.essentiality
+  const r = unwrap(await Tnd_roomequipmentlinesService.create(asRec(rec)), `Add ${i.name}`)
+  return {
+    id: r.tnd_roomequipmentlineid, roomId: room.id, name: i.name.trim(), equipmentType: i.equipmentType, quantityBasis: i.quantityBasis,
+    factor: i.factor, essentiality: i.essentiality, brand: i.brand.trim(), model: i.model.trim(),
+    standardizedQty: 0, requiredQty: qty, isRemoved: false,
+  }
+}
+
+/** AC-03..05: saves an edited Required Qty. Standardized Qty is never touched (NFR-01). */
+export async function saveRequiredQty(lineId: string, qty: number): Promise<void> {
+  unwrap(await Tnd_roomequipmentlinesService.update(lineId, asRec({ tnd_requiredqty: qty })), 'Save Required Qty')
+}
+
+/** FR-05b: marks the room's standard-sourced lines removed; their Standardized Qty stays for variance reporting. */
+export async function clearRoom(lines: EquipmentLine[]): Promise<string[]> {
+  const targets = lines.filter((l) => l.refId && !l.isRemoved)
+  for (const l of targets) {
+    unwrap(await Tnd_roomequipmentlinesService.update(l.id, asRec({ tnd_isremoved: true })), `Clear ${l.name}`)
+  }
+  return targets.map((l) => l.id)
+}
+
+/** Puts a removed standard line back into the active plan. */
+export async function restoreLine(lineId: string): Promise<void> {
+  unwrap(await Tnd_roomequipmentlinesService.update(lineId, asRec({ tnd_isremoved: false })), 'Restore line')
+}

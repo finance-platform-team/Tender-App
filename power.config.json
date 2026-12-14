@@ -48,6 +48,34 @@
         "departments": {
           "entitySetName": "cr603_chklst_departmentses",
           "logicalName": "cr603_chklst_departments"
+        },
+        "pricemaster": {
+          "entitySetName": "tnd_pricemasters",
+          "logicalName": "tnd_pricemaster"
+        },
+        "offers": {
+          "entitySetName": "tnd_offers",
+          "logicalName": "tnd_offer"
+        },
+        "evaluationcriteria": {
+          "entitySetName": "tnd_evaluationcriterions",
+          "logicalName": "tnd_evaluationcriterion"
+        },
+        "offerevaluations": {
+          "entitySetName": "tnd_offerevaluations",
+          "logicalName": "tnd_offerevaluation"
+        },
+        "offerevaluationscores": {
+          "entitySetName": "tnd_offerevaluationscores",
+          "logicalName": "tnd_offerevaluationscore"
+        },
+        "users": {
+          "entitySetName": "systemusers",
+          "logicalName": "systemuser"
+        },
+        "securityroles": {
+          "entitySetName": "roles",
+          "logicalName": "role"
         }
       },
       "environmentVariableName": ""

@@ -15,6 +15,14 @@ export const EquipmentType: ChoiceMap = {
   932100004: 'Flowmeter', 932100005: 'Gas Outlet', 932100006: 'Pendant',
 }
 
+export const PriceSourceType: ChoiceMap = { 932100000: 'Purchase Order', 932100001: 'Market Benchmark', 932100002: 'Supply Chain Offer', 932100003: 'Commercial Offer' }
+export const PriceStatus: ChoiceMap = { 932100000: 'Approved', 932100001: 'Pending Approval' }
+export const OfferStatus: ChoiceMap = { 932100000: 'Pending Biomedical Evaluation', 932100001: 'Approved', 932100002: 'Rejected' }
+
+export const SOURCE = { PurchaseOrder: 932100000, MarketBenchmark: 932100001, SupplyChainOffer: 932100002, CommercialOffer: 932100003 } as const
+export const PRICE_STATUS = { Approved: 932100000, Pending: 932100001 } as const
+export const OFFER_STATUS = { Pending: 932100000, Approved: 932100001, Rejected: 932100002 } as const
+
 export const APPROVAL = { Draft: 932100000, Pending: 932100001, Approved: 932100002, Returned: 932100003 } as const
 export const BASIS = { Fixed: 932100000, PerBed: 932100001, PerRoom: 932100002 } as const
 

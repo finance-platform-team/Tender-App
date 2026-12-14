@@ -1,0 +1,374 @@
+// Project Workspace: FR-04a (#84135), FR-04b (#84764), FR-05a (#84136), FR-05b (#84765), FR-06 (#84137).
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Boxes, Building, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCcw, Wrench } from 'lucide-react'
+import { useProjects } from '../../data/projectStore'
+import { EquipmentType, QuantityBasis, label } from '../../data/choices'
+import {
+  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, restoreLine, saveRequiredQty, updateRoom, variance,
+} from '../../data/workspace'
+import type { EquipmentLine, Room } from '../../data/types'
+import { PRICE_STATUS } from '../../data/choices'
+import { latestApproved, listPrices, money, type PriceRecord } from '../../data/prices'
+import type { PageId } from '../../screens'
+import { EmptyState, StatusPill } from '../../components/ui'
+import { useConfirm, useToast } from '../../components/hooks'
+import { DepartmentDrawer, ManualLineDrawer, RoomDrawer, SpecsDrawer, StandardDrawer } from './drawers'
+
+type Sel = { kind: 'dept'; id: string } | { kind: 'room'; id: string }
+type Panel = 'dept' | 'room-new' | 'room-edit' | 'standard' | 'manual' | undefined
+
+const fmtSigned = (n: number) => (n > 0 ? `+${n}` : String(n))
+const fmtPct = (n?: number) => (n === undefined ? '—' : `${n > 0 ? '+' : ''}${Number.isInteger(n) ? n : n.toFixed(1)}%`)
+
+export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => void }) {
+  const { project, tree, treeLoading, setTree, reloadTree } = useProjects()
+  const [sel, setSel] = useState<Sel>()
+  const [panel, setPanel] = useState<Panel>()
+  const [panelKey, setPanelKey] = useState(0)
+  const [specsLine, setSpecsLine] = useState<EquipmentLine>()
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const { toast, node: toastNode } = useToast()
+  const { confirm, modal } = useConfirm()
+  // Approved Price Master records drive Cost Impact (#84136 AC-04). Loaded once per visit.
+  const [prices, setPrices] = useState<PriceRecord[]>([])
+  useEffect(() => {
+    let alive = true
+    listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
+
+  const depts = useMemo(() => [...tree.departments].sort((a, b) => a.departmentName.localeCompare(b.departmentName) || a.floor.localeCompare(b.floor)), [tree.departments])
+  const roomsByDept = useMemo(() => {
+    const m = new Map<string, Room[]>()
+    for (const r of [...tree.rooms].sort((a, b) => a.roomMark.localeCompare(b.roomMark, undefined, { numeric: true }))) {
+      m.set(r.projectDepartmentId, [...(m.get(r.projectDepartmentId) ?? []), r])
+    }
+    return m
+  }, [tree.rooms])
+
+  // Default selection: the first room, else the first department.
+  const firstRoom = depts.flatMap((d) => roomsByDept.get(d.id) ?? [])[0]
+  const effective: Sel | undefined =
+    (sel && (sel.kind === 'room' ? tree.rooms.some((r) => r.id === sel.id) : tree.departments.some((d) => d.id === sel.id)) ? sel : undefined)
+    ?? (firstRoom ? { kind: 'room', id: firstRoom.id } : depts[0] ? { kind: 'dept', id: depts[0].id } : undefined)
+  const room = effective?.kind === 'room' ? tree.rooms.find((r) => r.id === effective.id) : undefined
+  const dept = room ? tree.departments.find((d) => d.id === room.projectDepartmentId) : effective?.kind === 'dept' ? tree.departments.find((d) => d.id === effective.id) : undefined
+
+  const open = (p: Panel) => { setPanel(p); setPanelKey((k) => k + 1) }
+  const close = () => setPanel(undefined)
+
+  if (!project) {
+    return (
+      <div className="page">
+        <h1 className="page-title">Project Workspace</h1>
+        <section className="table-card">
+          <EmptyState icon={<Hospital />} title="No project selected" action={<button className="btn btn-primary" onClick={() => onNavigate('intake')}><Plus /> Create a project</button>}>
+            Create or select a project to build its departments, rooms and equipment.
+          </EmptyState>
+        </section>
+      </div>
+    )
+  }
+
+  /* ---------- actions ---------- */
+
+  const onAddDept = async (master: { id: string; name: string }, floor: string) => {
+    const d = await addDepartment(project.id, master, floor)
+    setTree((t) => ({ ...t, departments: [...t.departments, d] }))
+    setSel({ kind: 'dept', id: d.id })
+    close()
+    toast('Department added')
+  }
+
+  const onSaveRoom = async (input: { roomMark: string; remarkableSpot: string; beds: number }) => {
+    if (panel === 'room-edit' && room) {
+      const res = await updateRoom(room, input, tree.lines)
+      const changed = new Map(res.lines.map((l) => [l.id, l]))
+      setTree((t) => ({ ...t, rooms: t.rooms.map((r) => (r.id === room.id ? res.room : r)), lines: t.lines.map((l) => changed.get(l.id) ?? l) }))
+      close()
+      toast(res.lines.length ? `Room saved · ${res.lines.length} Per-Bed line${res.lines.length === 1 ? '' : 's'} recalculated` : 'Room saved')
+    } else if (dept) {
+      const r = await addRoom(dept.id, input)
+      setTree((t) => ({ ...t, rooms: [...t.rooms, r] }))
+      setSel({ kind: 'room', id: r.id })
+      close()
+      toast('Room added')
+    }
+  }
+
+  const onClearRoom = async () => {
+    if (!room) return
+    const targets = tree.lines.filter((l) => l.roomId === room.id && l.refId && !l.isRemoved)
+    if (!targets.length) { toast('No standard equipment to clear in this room'); return }
+    const ok = await confirm({
+      title: `Clear ${room.roomMark}?`,
+      message: `${targets.length} standard equipment line${targets.length === 1 ? '' : 's'} will be removed from the active plan. Their Standardized Qty is kept for variance reporting, and you can restore them.`,
+      confirmLabel: 'Clear Room', danger: true,
+    })
+    if (!ok) return
+    setClearing(true)
+    try {
+      const ids = new Set(await clearRoom(targets))
+      setTree((t) => ({ ...t, lines: t.lines.map((l) => (ids.has(l.id) ? { ...l, isRemoved: true } : l)) }))
+      toast('Room cleared')
+    } catch (e) {
+      toast((e as Error).message); reloadTree()
+    } finally { setClearing(false) }
+  }
+
+  const onRestore = async (l: EquipmentLine) => {
+    try {
+      await restoreLine(l.id)
+      setTree((t) => ({ ...t, lines: t.lines.map((x) => (x.id === l.id ? { ...x, isRemoved: false } : x)) }))
+      toast(`${l.name} restored`)
+    } catch (e) { toast((e as Error).message) }
+  }
+
+  /* ---------- render ---------- */
+
+  const roomLines = room ? tree.lines.filter((l) => l.roomId === room.id) : []
+  const active = roomLines.filter((l) => !l.isRemoved)
+  const removed = roomLines.filter((l) => l.isRemoved)
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Project Workspace</h1>
+          <p className="page-sub">{project.name} · {tree.departments.length} departments · {tree.rooms.length} rooms · {tree.lines.filter((l) => !l.isRemoved).length} equipment lines</p>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary" onClick={() => open('dept')}><Plus /> Add Department</button>
+        </div>
+      </div>
+
+      <div className="ws">
+        {/* Structure tree */}
+        <aside className="table-card ws-tree" aria-label="Project structure">
+          <div className="ws-tree-head">Structure</div>
+          {treeLoading && !depts.length && <div className="dropdown-empty">Loading…</div>}
+          {!treeLoading && !depts.length && (
+            <EmptyState icon={<Building />} title="No departments yet" action={<button className="btn" onClick={() => open('dept')}><Plus /> Add Department</button>} />
+          )}
+          {depts.map((d) => {
+            const rooms = roomsByDept.get(d.id) ?? []
+            return (
+              <div className="ws-dept" key={d.id}>
+                <button className={`ws-node dept${effective?.kind === 'dept' && effective.id === d.id ? ' on' : ''}`} onClick={() => setSel({ kind: 'dept', id: d.id })}>
+                  <Building />
+                  <span className="ws-node-text">{d.departmentName}<span className="sub">{d.floor || 'No floor'} · {rooms.length} room{rooms.length === 1 ? '' : 's'}</span></span>
+                </button>
+                {rooms.map((r) => (
+                  <button key={r.id} className={`ws-node room${effective?.kind === 'room' && effective.id === r.id ? ' on' : ''}`} onClick={() => setSel({ kind: 'room', id: r.id })}>
+                    <DoorOpen />
+                    <span className="ws-node-text">{r.roomMark}<span className="sub">{r.beds} bed{r.beds === 1 ? '' : 's'}</span></span>
+                  </button>
+                ))}
+                <button className="ws-add" onClick={() => { setSel({ kind: 'dept', id: d.id }); open('room-new') }}><Plus /> Add room</button>
+              </div>
+            )
+          })}
+        </aside>
+
+        {/* Detail */}
+        <div className="ws-detail">
+          {effective?.kind === 'dept' && dept && (
+            <section className="table-card">
+              <div className="card-head">
+                <span className="kpi-icon tint-accent"><Building /></span>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="section-title" style={{ margin: 0 }}>{dept.departmentName}</h2>
+                  <div className="page-sub">{dept.floor || 'No floor'}</div>
+                </div>
+                <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => open('room-new')}><Plus /> Add Room</button>
+              </div>
+              {(roomsByDept.get(dept.id) ?? []).length === 0 ? (
+                <EmptyState icon={<DoorOpen />} title="No rooms yet">Add rooms with their bed count. Per-Bed equipment quantities follow the bed count.</EmptyState>
+              ) : (
+                <div className="table-scroll">
+                  <table className="data">
+                    <thead><tr><th>Room Mark</th><th className="r">Beds</th><th>Remarkable Spot</th><th className="r">Equipment Lines</th></tr></thead>
+                    <tbody>
+                      {(roomsByDept.get(dept.id) ?? []).map((r) => (
+                        <tr key={r.id} onClick={() => setSel({ kind: 'room', id: r.id })}>
+                          <td className="cell-name">{r.roomMark}</td>
+                          <td className="r">{r.beds}</td>
+                          <td>{r.remarkableSpot || '—'}</td>
+                          <td className="r">{tree.lines.filter((l) => l.roomId === r.id && !l.isRemoved).length}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {room && dept && (
+            <section className="table-card">
+              <div className="card-head">
+                <span className="kpi-icon tint-accent"><DoorOpen /></span>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="section-title" style={{ margin: 0 }}>{room.roomMark}</h2>
+                  <div className="page-sub">{dept.departmentName}{dept.floor ? ` · ${dept.floor}` : ''} · {room.beds} bed{room.beds === 1 ? '' : 's'}{room.remarkableSpot ? ` · ${room.remarkableSpot}` : ''}</div>
+                </div>
+                <div className="card-actions">
+                  <button className="btn btn-ghost" onClick={() => open('room-edit')}><PencilLine /> Edit Room</button>
+                  <button className="btn" onClick={() => open('standard')}><Boxes /> Add from Standard</button>
+                  <button className="btn" onClick={() => open('manual')}><Plus /> Add Manual Line</button>
+                  <button className="btn" onClick={() => void onClearRoom()} disabled={clearing}><Eraser /> {clearing ? 'Clearing…' : 'Clear Room'}</button>
+                </div>
+              </div>
+
+              {active.length === 0 ? (
+                <EmptyState icon={<Boxes />} title="No equipment planned">Add equipment from the governed standard for {dept.departmentName}, or add a manual line.</EmptyState>
+              ) : (
+                <div className="table-scroll">
+                  <table className="data static">
+                    <thead>
+                      <tr>
+                        <th>Equipment</th><th>Basis</th><th className="r">Standardized Qty</th><th className="r">Required Qty</th>
+                        <th className="r">Variance</th><th className="r">Variance %</th><th className="r">Cost Impact</th><th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {active.map((l) => <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }} />)}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {removed.length > 0 && (
+                <div className="removed-block">
+                  <button className="btn btn-ghost" onClick={() => setShowRemoved((s) => !s)}>
+                    {showRemoved ? 'Hide' : 'Show'} {removed.length} removed line{removed.length === 1 ? '' : 's'} (baseline retained)
+                  </button>
+                  {showRemoved && (
+                    <table className="data static removed">
+                      <tbody>
+                        {removed.map((l) => (
+                          <tr key={l.id}>
+                            <td className="cell-name">{l.name}</td>
+                            <td className="r">Standardized Qty {l.standardizedQty}</td>
+                            <td className="r"><button className="btn btn-ghost" onClick={() => void onRestore(l)}><RotateCcw /> Restore</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+
+      <DepartmentDrawer key={`d${panelKey}`} open={panel === 'dept'} existing={tree.departments} onClose={close} onSave={onAddDept} />
+      <RoomDrawer
+        key={`r${panelKey}`} open={panel === 'room-new' || panel === 'room-edit'}
+        room={panel === 'room-edit' ? room : undefined} department={dept} onClose={close} onSave={onSaveRoom}
+      />
+      <StandardDrawer key={`s${panelKey}`}
+        open={panel === 'standard'} room={room} department={dept} lines={tree.lines} onClose={close}
+        onAdd={async (ref) => {
+          if (!room) return
+          // A line cleared earlier keeps its baseline: restore it rather than adding a duplicate.
+          const cleared = tree.lines.find((l) => l.roomId === room.id && l.refId === ref.id && l.isRemoved)
+          if (cleared) {
+            await restoreLine(cleared.id)
+            setTree((t) => ({ ...t, lines: t.lines.map((x) => (x.id === cleared.id ? { ...x, isRemoved: false } : x)) }))
+            toast(`${ref.name} restored`)
+            return
+          }
+          const l = await addLineFromReference(room, ref)
+          setTree((t) => ({ ...t, lines: [...t.lines, l] }))
+          toast(`${ref.name} added`)
+        }}
+      />
+      <ManualLineDrawer
+        key={`m${panelKey}`} open={panel === 'manual'} room={room} onClose={close}
+        onSave={async (i) => {
+          if (!room) return
+          const l = await addManualLine(room, i)
+          setTree((t) => ({ ...t, lines: [...t.lines, l] }))
+          close()
+          toast(`${l.name} added`)
+        }}
+      />
+      <SpecsDrawer line={specsLine} onClose={() => setSpecsLine(undefined)} />
+      {modal}
+      {toastNode}
+    </div>
+  )
+}
+
+/** One planned line. Required Qty edits recalculate variance immediately and save shortly after. */
+function LineRow({ line, price, onSpecs, onError }: {
+  line: EquipmentLine; price?: PriceRecord; onSpecs: () => void; onError: (msg: string) => void
+}) {
+  const { setTree } = useProjects()
+  const [draft, setDraft] = useState(String(line.requiredQty))
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pending = useRef<number | undefined>(undefined)
+
+  const flush = async () => {
+    clearTimeout(timer.current)
+    const qty = pending.current
+    if (qty === undefined) return
+    pending.current = undefined
+    setSaving(true)
+    try { await saveRequiredQty(line.id, qty) } catch (e) { onError((e as Error).message) } finally { setSaving(false) }
+  }
+
+  const change = (v: string) => {
+    setDraft(v)
+    const n = Number(v)
+    if (v.trim() === '' || !Number.isInteger(n) || n < 0) return
+    // AC-05: live recalculation, no save step.
+    setTree((t) => ({ ...t, lines: t.lines.map((l) => (l.id === line.id ? { ...l, requiredQty: n } : l)) }))
+    pending.current = n
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void flush(), 700)
+  }
+
+  // While not editing, show the stored value (it can change from a bed-count recalculation).
+  const shown = editing ? draft : String(line.requiredQty)
+  const invalid = shown.trim() === '' || !Number.isInteger(Number(shown)) || Number(shown) < 0
+  const vr = variance(line)
+  const tone = !vr ? '' : vr.qty > 0 ? ' up' : vr.qty < 0 ? ' down' : ''
+
+  return (
+    <tr>
+      <td>
+        <div className="cell-name">{line.name}</div>
+        <div className="cell-sub">
+          {line.refId ? 'Governed standard' : <StatusPill tone="info">Manual</StatusPill>}
+          {line.equipmentType != null && ` · ${label(EquipmentType, line.equipmentType)}`}
+          {(line.brand || line.model) && ` · ${[line.brand, line.model].filter(Boolean).join(' ')}`}
+        </div>
+      </td>
+      <td className="nowrap">{line.factor} {label(QuantityBasis, line.quantityBasis) || 'Fixed'}</td>
+      <td className="r">{line.refId ? line.standardizedQty : '—'}</td>
+      <td className="r">
+        <input
+          className={`input qty-input${invalid ? ' invalid' : ''}`} type="number" min={0} step={1} value={shown}
+          onFocus={() => { setDraft(String(line.requiredQty)); setEditing(true) }}
+          onChange={(e) => change(e.target.value)} onBlur={() => { setEditing(false); void flush() }}
+          aria-label={`Required Qty for ${line.name}`}
+        />
+        {saving && <div className="cell-sub">Saving…</div>}
+      </td>
+      <td className={`r variance${tone}`}>{vr ? fmtSigned(vr.qty) : '—'}</td>
+      <td className={`r variance${tone}`}>{vr ? fmtPct(vr.pct) : '—'}</td>
+      <td className="r nowrap">
+        {price
+          ? <span title={`${line.requiredQty} × ${money(price.landed, price.currency)} (latest approved, ${price.priceDate})`}>{money(line.requiredQty * price.landed, price.currency)}</span>
+          : <span className="cell-sub">{line.refId ? 'No approved price' : 'Manual line — no reference price'}</span>}
+      </td>
+      <td className="r"><button className="btn btn-ghost" onClick={onSpecs} title="View Specs & MEP"><Wrench /> Specs &amp; MEP</button></td>
+    </tr>
+  )
+}

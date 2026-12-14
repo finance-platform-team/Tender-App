@@ -1,0 +1,453 @@
+// Offers & Evaluation: FR-11 (#84140), FR-12a (#84763), FR-12b (#81277).
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ClipboardCheck, Hospital, Lock, Plus, Scale, Search, Send, ShieldCheck, Trophy } from 'lucide-react'
+import { useProjects } from '../data/projectStore'
+import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label } from '../data/choices'
+import { listPrices, money, type PriceRecord } from '../data/prices'
+import {
+  DECISION, Decision, GATE_PASS, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
+  listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
+  type Access, type Answers, type Criterion, type Evaluation, type Offer, type UserRef,
+} from '../data/offers'
+import type { PageId } from '../screens'
+import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
+import { ChoiceSelect, Field } from '../components/form'
+import { useToast } from '../components/hooks'
+
+const errText = (e: unknown) => (e as Error).message
+const today = () => new Date().toISOString().slice(0, 10)
+const statusTone = (s?: number): Tone => (s === OFFER_STATUS.Approved ? 'ok' : s === OFFER_STATUS.Rejected ? 'bad' : 'warn')
+const decisionTone = (d?: number): Tone => (d === DECISION.Approved ? 'ok' : d === DECISION.Rejected ? 'bad' : d === DECISION.Stage1Passed ? 'info' : 'none')
+
+interface LineOption { id: string; refId?: string; label: string; name: string }
+
+export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => void }) {
+  const { project, tree } = useProjects()
+  const [access, setAccess] = useState<Access>()
+  const [offers, setOffers] = useState<Offer[]>()
+  const [criteria, setCriteria] = useState<Criterion[]>([])
+  const [evals, setEvals] = useState<Evaluation[]>([])
+  const [prices, setPrices] = useState<PriceRecord[]>([])
+  const [loadErr, setLoadErr] = useState<string>()
+  const [tab, setTab] = useState<'offers' | 'ranking'>('offers')
+  const [stream, setStream] = useState<'all' | 'project' | 'capex'>('all')
+  const [q, setQ] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitKey, setSubmitKey] = useState(0)
+  const [evaluating, setEvaluating] = useState<Offer>()
+  const { toast, node: toastNode } = useToast()
+
+  useEffect(() => {
+    let alive = true
+    loadAccess().then((a) => { if (alive) setAccess(a) }).catch((e) => { if (alive) setAccess({ roles: [], canSubmit: false, canEvaluate: false, note: errText(e) }) })
+    Promise.all([listAllOffers(), listCriteria(), listEvaluations(), listPrices()])
+      .then(([o, c, e, p]) => { if (alive) { setOffers(o); setCriteria(c); setEvals(e); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) } })
+      .catch((e) => { if (alive) setLoadErr(errText(e)) })
+    return () => { alive = false }
+  }, [])
+
+  // Project equipment lines this project's offers can target.
+  const lines: LineOption[] = useMemo(() => {
+    const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
+    const deptById = new Map(tree.departments.map((d) => [d.id, d]))
+    return tree.lines.filter((l) => !l.isRemoved).map((l) => {
+      const room = roomById.get(l.roomId)
+      const dept = room ? deptById.get(room.projectDepartmentId) : undefined
+      return { id: l.id, refId: l.refId, name: l.name, label: `${l.name} — ${dept?.departmentName ?? ''} · ${room?.roomMark ?? ''}` }
+    }).sort((a, b) => a.label.localeCompare(b.label))
+  }, [tree])
+  const lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines])
+  const evalByOffer = useMemo(() => new Map(evals.map((e) => [e.offerId, e])), [evals])
+
+  const itemLabel = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? `CAPEX ${o.capexLine}` : lineById.get(o.lineId ?? '')?.label ?? 'Project equipment (other project)')
+  // In scope: this project's equipment offers, plus CAPEX replacement offers (not project-bound).
+  const scoped = (offers ?? []).filter((o) => o.offerFor === OFFER_FOR.Capex || (o.lineId && lineById.has(o.lineId)))
+  const needle = q.trim().toLowerCase()
+  const visible = scoped
+    .filter((o) => stream === 'all' || (stream === 'capex' ? o.offerFor === OFFER_FOR.Capex : o.offerFor === OFFER_FOR.Project))
+    .filter((o) => !needle || [o.reference, o.supplier, o.brand, o.model, itemLabel(o)].some((s) => s.toLowerCase().includes(needle)))
+  const pending = scoped.filter((o) => o.status === OFFER_STATUS.Pending).length
+
+  const groups = useMemo(() => {
+    const m = new Map<string, Offer[]>()
+    for (const o of scoped) m.set(itemKey(o), [...(m.get(itemKey(o)) ?? []), o])
+    return [...m.entries()].map(([key, list]) => ({ key, label: itemLabel(list[0]), rows: rankGroup(list, evalByOffer) }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offers, evals, lines])
+
+  if (!project) {
+    return (
+      <div className="page">
+        <h1 className="page-title">Offers &amp; Evaluation</h1>
+        <section className="table-card">
+          <EmptyState icon={<Hospital />} title="No project selected" action={<button className="btn btn-primary" onClick={() => onNavigate('intake')}><Plus /> Create a project</button>}>
+            Select a project to submit and evaluate supplier offers for its equipment.
+          </EmptyState>
+        </section>
+      </div>
+    )
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Offers &amp; Evaluation</h1>
+          <p className="page-sub">Supplier offers for {project.name} equipment and CAPEX replacement lines, the Biomedical mandatory gate, full evaluation and ranking.</p>
+        </div>
+        <div className="page-actions">
+          {access && (
+            <span className="role-pill" title={access.note}>
+              <ShieldCheck size={14} /> {access.roles.length ? access.roles.map((r) => r.replace('Tender ', '')).join(' · ') : 'No Tender role'}
+            </span>
+          )}
+          <button className="btn btn-primary" onClick={() => { setSubmitting(true); setSubmitKey((k) => k + 1) }} disabled={!access}><Send /> Submit Offer</button>
+        </div>
+      </div>
+
+      {access?.note && <div className="card-msg">{access.note}</div>}
+      {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
+
+      <div className="segmented tabs-main" role="tablist">
+        <button className={tab === 'offers' ? 'on' : ''} onClick={() => setTab('offers')}>Offers ({scoped.length}){pending ? ` · ${pending} pending` : ''}</button>
+        <button className={tab === 'ranking' ? 'on' : ''} onClick={() => setTab('ranking')}>Total Evaluation &amp; Ranking</button>
+      </div>
+
+      {tab === 'offers' && (
+        <section className="table-card">
+          <div className="card-head">
+            <div className="segmented" role="tablist">
+              {(['all', 'project', 'capex'] as const).map((s) => (
+                <button key={s} className={stream === s ? 'on' : ''} onClick={() => setStream(s)}>{s === 'all' ? 'All' : s === 'project' ? 'Project equipment' : 'CAPEX replacement'}</button>
+              ))}
+            </div>
+            <label className="table-search"><Search /><input className="input" placeholder="Search reference, supplier, item…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          </div>
+          {!offers && !loadErr && <div className="dropdown-empty">Loading…</div>}
+          {offers && visible.length === 0 && (
+            <EmptyState icon={<ClipboardCheck />} title={scoped.length ? 'No matching offers' : 'No offers yet'}>
+              {!scoped.length && 'Supply Chain or Commercial submits supplier offers here; Biomedical evaluates them.'}
+            </EmptyState>
+          )}
+          {visible.length > 0 && (
+            <div className="table-scroll">
+              <table className="data static">
+                <thead><tr><th>Offer</th><th>For</th><th>Supplier</th><th className="r">Qty</th><th className="r">Unit Price</th><th>Status</th><th>Evaluation</th><th /></tr></thead>
+                <tbody>
+                  {visible.map((o) => {
+                    const e = evalByOffer.get(o.id)
+                    return (
+                      <tr key={o.id}>
+                        <td><div className="cell-name">{o.reference}</div><div className="cell-sub">{o.offerDate} · {label(SubmittedByRole, o.submittedByRole) || '—'}</div></td>
+                        <td><div>{itemLabel(o)}</div><div className="cell-sub">{label(OfferFor, o.offerFor)}</div></td>
+                        <td><div>{o.supplier}</div><div className="cell-sub">{[o.brand, o.model].filter(Boolean).join(' · ') || '—'}</div></td>
+                        <td className="r">{o.quantity ?? '—'}</td>
+                        <td className="r nowrap">{o.unitPrice != null ? money(o.unitPrice, o.currency) : '—'}</td>
+                        <td><StatusPill tone={statusTone(o.status)}>{label(OfferStatus, o.status)}</StatusPill></td>
+                        <td>
+                          {e ? <><StatusPill tone={decisionTone(e.decision)}>{label(Decision, e.decision)}</StatusPill>
+                            <div className="cell-sub">{e.overallScore != null ? `${e.overallScore.toFixed(1)} / 100` : e.gateScore != null ? `Gate ${e.gateScore.toFixed(2)} / 5` : ''}</div></>
+                            : <span className="cell-sub">Not started</span>}
+                        </td>
+                        <td className="r">
+                          {access?.canEvaluate
+                            ? <button className="btn btn-ghost" onClick={() => setEvaluating(o)}><Scale /> {e ? 'Open evaluation' : 'Evaluate'}</button>
+                            : <span className="cell-sub" title="Biomedical Engineers evaluate offers"><Lock size={12} /> Biomedical</span>}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'ranking' && (
+        <div className="ws-detail">
+          {groups.length === 0 && <section className="table-card"><EmptyState icon={<Trophy />} title="Nothing to rank yet">Offers appear here grouped by the item they were submitted for.</EmptyState></section>}
+          {groups.map((g) => (
+            <section className="table-card" key={g.key}>
+              <div className="card-head">
+                <span className="kpi-icon tint-accent"><Trophy /></span>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="section-title" style={{ margin: 0 }}>{g.label}</h2>
+                  <div className="page-sub">{g.rows.length} offer{g.rows.length === 1 ? '' : 's'} · ranked only against each other</div>
+                </div>
+              </div>
+              <div className="table-scroll">
+                <table className="data static">
+                  <thead><tr><th className="r">Rank</th><th>Offer</th><th>Supplier</th><th className="r">Unit Price</th><th className="r">Gate</th><th className="r">Score</th><th>Decision</th><th>Recommendation</th></tr></thead>
+                  <tbody>
+                    {g.rows.map((r) => (
+                      <tr key={r.offer.id} className={r.rank === 1 ? 'rank-first' : ''}>
+                        <td className="r"><b>{r.rank ?? '—'}</b></td>
+                        <td className="cell-name">{r.offer.reference}</td>
+                        <td>{r.offer.supplier}</td>
+                        <td className="r nowrap">{r.offer.unitPrice != null ? money(r.offer.unitPrice, r.offer.currency) : '—'}</td>
+                        <td className="r">{r.evaluation?.gateScore != null ? r.evaluation.gateScore.toFixed(2) : '—'}</td>
+                        <td className="r">{r.evaluation?.overallScore != null ? r.evaluation.overallScore.toFixed(1) : '—'}</td>
+                        <td>{r.evaluation ? <StatusPill tone={decisionTone(r.evaluation.decision)}>{label(Decision, r.evaluation.decision)}</StatusPill> : '—'}</td>
+                        <td>{r.recommendation}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      <SubmitOfferDrawer
+        key={`s${submitKey}`} open={submitting} access={access} lines={lines} onClose={() => setSubmitting(false)}
+        onSubmitted={(o) => { setOffers((l) => [o, ...(l ?? [])]); setSubmitting(false); setTab('offers'); toast('Offer submitted for technical evaluation') }}
+      />
+      {evaluating && (
+        <EvaluationDrawer
+          key={evaluating.id} offer={evaluating} itemLabel={itemLabel(evaluating)} criteria={criteria} existing={evalByOffer.get(evaluating.id)} prices={prices}
+          onClose={() => setEvaluating(undefined)}
+          onSaved={(res) => {
+            setEvals((l) => [...l.filter((e) => e.offerId !== res.evaluation.offerId), res.evaluation])
+            setOffers((l) => (l ?? []).map((o) => (o.id === evaluating.id ? { ...o, status: res.offerStatus } : o)))
+            if (res.price) setPrices((l) => [res.price!, ...l])
+            setEvaluating(undefined)
+            toast(res.message)
+          }}
+        />
+      )}
+      {toastNode}
+    </div>
+  )
+}
+
+/* ---------- FR-11: submit offer ---------- */
+
+function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
+  open: boolean; access?: Access; lines: LineOption[]; onClose: () => void; onSubmitted: (o: Offer) => void
+}) {
+  const [f, setF] = useState({
+    offerFor: String(OFFER_FOR.Project), line: '', capex: '', supplier: '', brand: '', model: '', currency: String(932100000), qty: '', price: '',
+    date: today(), reference: '', docs: '932100000', role: access?.submitRole != null ? String(access.submitRole) : '',
+  })
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
+  const close = () => { if (!busy) onClose() }
+  const blocked = !!access && !access.canSubmit
+  const project = Number(f.offerFor) === OFFER_FOR.Project
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (blocked) { setErr('You do not have permission to submit an offer'); return } // AC-04
+    if (project && !f.line) { setErr('Select the project equipment line this offer is for'); return }
+    if (!project && !f.capex.trim()) { setErr('Enter the CAPEX Plan Line (e.g. CX-2026-014)'); return }
+    if (!f.supplier.trim() || !f.currency || !f.qty || !f.price || !f.date || !f.reference.trim()) { setErr(REQUIRED_OFFER_MSG); return } // AC-03
+    if (!f.role) { setErr('Select whether this offer is submitted by Supply Chain or Commercial'); return }
+    setBusy(true)
+    try {
+      const line = lines.find((l) => l.id === f.line)
+      onSubmitted(await submitOffer({
+        offerFor: Number(f.offerFor), lineId: project ? f.line : undefined, refId: project ? line?.refId : undefined, capexLine: f.capex,
+        supplier: f.supplier, brand: f.brand, model: f.model, currency: Number(f.currency), quantity: Number(f.qty), unitPrice: Number(f.price),
+        offerDate: f.date, reference: f.reference, techDocs: Number(f.docs), submittedByRole: Number(f.role),
+      }))
+    } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
+  }
+
+  return (
+    <Drawer open={open} title="Submit Offer" icon={<Send />} onClose={close} footer={<>
+      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="offer-form" disabled={busy || blocked}>{busy ? 'Submitting…' : 'Submit Offer'}</button>
+    </>}>
+      {blocked && <div className="form-error" role="alert" style={{ marginBottom: 14 }}><Lock size={13} /> You do not have permission to submit an offer</div>}
+      <form id="offer-form" className="form-grid" onSubmit={submit} noValidate>
+        <fieldset disabled={blocked} className="plain-fieldset form-grid">
+          <Field label="Offer For" required><ChoiceSelect value={f.offerFor} onChange={(v) => set('offerFor', v || String(OFFER_FOR.Project))} map={OfferFor} /></Field>
+          {project ? (
+            <Field label="Project Equipment Line" required>
+              <select className="input" value={f.line} onChange={(e) => set('line', e.target.value)}>
+                <option value="">{lines.length ? 'Select the equipment line…' : 'No equipment planned in this project'}</option>
+                {lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="CAPEX Plan Line" required hint="Referenced from the CAPEX application (SRS open item O-1)">
+              <input className="input" value={f.capex} onChange={(e) => set('capex', e.target.value)} placeholder="CX-2026-014" maxLength={50} />
+            </Field>
+          )}
+          <div className="form-row">
+            <Field label="Supplier" required><input className="input" value={f.supplier} onChange={(e) => set('supplier', e.target.value)} maxLength={200} /></Field>
+            <Field label="Offer Reference" required><input className="input" value={f.reference} onChange={(e) => set('reference', e.target.value)} placeholder="QT-1042" maxLength={200} /></Field>
+          </div>
+          <div className="form-row">
+            <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
+            <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
+          </div>
+          <div className="form-row three">
+            <Field label="Currency" required>
+              <select className="input" value={f.currency} onChange={(e) => set('currency', e.target.value)}>
+                {Object.entries(Currency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </Field>
+            <Field label="Quantity Ordered" required><input className="input" type="number" min={1} step={1} value={f.qty} onChange={(e) => set('qty', e.target.value)} /></Field>
+            <Field label="Offer Unit Price" required><input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
+          </div>
+          <div className="form-row">
+            <Field label="Offer Date" required><input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label="Technical Documents"><ChoiceSelect value={f.docs} onChange={(v) => set('docs', v)} map={TechDocsStatus} /></Field>
+          </div>
+          <Field label="Submitted By" required hint={access?.submitRole != null ? 'From your Tender role' : undefined}>
+            <ChoiceSelect value={f.role} onChange={(v) => set('role', v)} map={SubmittedByRole} />
+          </Field>
+        </fieldset>
+        {err && !blocked && <div className="form-error" role="alert">{err}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ---------- FR-12a / FR-12b: evaluation ---------- */
+
+function EvaluationDrawer({ offer, itemLabel, criteria, existing, prices, onClose, onSaved }: {
+  offer: Offer; itemLabel: string; criteria: Criterion[]; existing?: Evaluation; prices: PriceRecord[]
+  onClose: () => void; onSaved: (r: Awaited<ReturnType<typeof saveEvaluation>>) => void
+}) {
+  const [answers, setAnswers] = useState<Answers>(existing?.answers ?? {})
+  const [endUser, setEndUser] = useState<UserRef | undefined>(existing?.endUserId ? { id: existing.endUserId, name: existing.endUserName || 'Selected user', email: '' } : undefined)
+  const [decision, setDecision] = useState<number | undefined>(existing?.decision === DECISION.Approved || existing?.decision === DECISION.Rejected ? existing.decision : undefined)
+  const [note, setNote] = useState(existing?.note ?? '')
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const st = scoreState(criteria, answers)
+  const gates = criteria.filter((c) => c.gate)
+  const others = criteria.filter((c) => !c.gate)
+
+  const setAnswer = (c: Criterion, v: string) => {
+    setErr(undefined)
+    setAnswers((a) => ({ ...a, [c.id]: v === '' ? undefined : v === 'na' ? { na: true } : { score: Number(v.split(':')[0]) } }))
+  }
+  const value = (c: Criterion) => {
+    const a = answers[c.id]
+    if (!a) return ''
+    if ('na' in a) return 'na'
+    const i = c.options.findIndex((o) => o.score === a.score)
+    return `${a.score}:${Math.max(i, 0)}`
+  }
+
+  const save = async () => {
+    setBusy(true); setErr(undefined)
+    try { onSaved(await saveEvaluation({ offer, existing, criteria, answers, endUserId: endUser?.id, finalDecision: decision, note, prices })) }
+    catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+
+  const gateText = !st.gateScored ? 'Not scored' : `${st.gateScore!.toFixed(2)} / 5 · ${st.gatePassed ? 'Pass' : 'Fail'}`
+  const big = st.gatePassed ? `${(st.overall ?? 0).toFixed(1)} / 100` : st.gateScored ? `${st.gateScore!.toFixed(2)} / 5` : '— / 5'
+  const status = !st.gateScored ? 'Step 1: mandatory gate. A combined score of 3 / 5 or more opens the other criteria.'
+    : !st.gatePassed ? `Rejected at the mandatory gate. Combined score ${st.gateScore!.toFixed(2)} / 5 is below ${GATE_PASS}. The other criteria are not evaluated.`
+      : !st.complete ? `Gate passed (${st.gateScore!.toFixed(2)} / 5): score ${st.otherTotal - st.otherScored} more criteria to finalise. Unscored criteria count as 0.`
+        : `All criteria scored · final technical score ${st.overall!.toFixed(1)} / 100. Choose the decision and the end user.`
+
+  const row = (c: Criterion, locked: boolean) => {
+    const a = answers[c.id]
+    const pts = a && 'score' in a ? `${((a.score / 5) * c.weight).toFixed(1)} / ${c.weight}` : a ? 'N/A' : '—'
+    return (
+      <tr key={c.id} className={locked ? 'locked' : ''}>
+        <td><div className="cell-name">{c.name}</div>{c.gate && <span className="cell-sub">Mandatory gate</span>}</td>
+        <td className="r">{c.weight}</td>
+        <td>
+          <select className="input crit-select" value={value(c)} disabled={locked} onChange={(e) => setAnswer(c, e.target.value)}>
+            <option value="">{locked ? 'Locked' : 'Select…'}</option>
+            {c.options.map((o, i) => <option key={i} value={`${o.score}:${i}`}>{o.label === String(o.score) ? o.label : `${o.label} (${o.score})`}</option>)}
+            {c.naAllowed && <option value="na">N/A</option>}
+          </select>
+        </td>
+        <td className="r nowrap">{pts}</td>
+      </tr>
+    )
+  }
+
+  return (
+    <Drawer open wide title={`Technical Evaluation — ${offer.reference}`} icon={<Scale />} onClose={() => { if (!busy) onClose() }} footer={<>
+      <button className="btn" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : st.complete ? 'Save Evaluation' : 'Save Progress'}</button>
+    </>}>
+      <div className="eval-head">
+        <div>
+          <div className="cell-name">{itemLabel}</div>
+          <div className="cell-sub">{offer.supplier} · {[offer.brand, offer.model].filter(Boolean).join(' ')} · {offer.quantity} × {offer.unitPrice != null ? money(offer.unitPrice, offer.currency) : '—'}</div>
+        </div>
+        <div className={`eval-score${st.gateScored && !st.gatePassed ? ' bad' : st.gatePassed ? ' ok' : ''}`}>
+          <div className="eval-big">{big}</div>
+          <div className="cell-sub">{st.gatePassed ? (st.complete ? 'Final technical score' : 'Provisional score') : 'Mandatory gate score'}</div>
+        </div>
+      </div>
+      <div className={`eval-status${st.gateScored && !st.gatePassed ? ' bad' : ''}`}>
+        <StatusPill tone={!st.gateScored ? 'none' : st.gatePassed ? 'ok' : 'bad'}>Mandatory gate · {gateText}</StatusPill>
+        <span>{status}</span>
+      </div>
+
+      <table className="data static crit-table">
+        <thead><tr><th>Step 1 — Mandatory gate</th><th className="r">Weight</th><th>Answer</th><th className="r">Points</th></tr></thead>
+        <tbody>{gates.map((c) => row(c, false))}</tbody>
+        <thead><tr><th>Step 2 — Other criteria ({st.otherScored} of {st.otherTotal} scored)</th><th className="r">Weight</th><th>Answer</th><th className="r">Points</th></tr></thead>
+        <tbody>{others.map((c) => row(c, !st.gatePassed))}</tbody>
+      </table>
+
+      <div className="form-grid" style={{ marginTop: 16 }}>
+        <Field label="End User (feedback source)" required={st.complete} hint="Clinical user whose feedback was used for the End User feedback criterion">
+          <UserPicker value={endUser} onChange={setEndUser} />
+        </Field>
+        {st.complete && (
+          <Field label="Decision" required>
+            <div className="segmented">
+              <button type="button" className={decision === DECISION.Approved ? 'on' : ''} onClick={() => setDecision(DECISION.Approved)}>Approved</button>
+              <button type="button" className={decision === DECISION.Rejected ? 'on' : ''} onClick={() => setDecision(DECISION.Rejected)}>Rejected</button>
+            </div>
+          </Field>
+        )}
+        <Field label="Biomedical evaluation note"><textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} /></Field>
+        {err && <div className="form-error" role="alert">{err}</div>}
+      </div>
+    </Drawer>
+  )
+}
+
+function UserPicker({ value, onChange }: { value?: UserRef; onChange: (u?: UserRef) => void }) {
+  const [text, setText] = useState('')
+  const [results, setResults] = useState<UserRef[]>()
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open || text.trim().length < 2) return
+    let alive = true
+    const t = setTimeout(() => { searchUsers(text).then((r) => { if (alive) setResults(r) }).catch(() => { if (alive) setResults([]) }) }, 250)
+    return () => { alive = false; clearTimeout(t) }
+  }, [text, open])
+
+  if (value) {
+    return (
+      <div className="picked-user">
+        <span>{value.name}{value.email && <span className="cell-sub"> · {value.email}</span>}</span>
+        <button type="button" className="btn btn-ghost" onClick={() => { onChange(undefined); setText(''); setResults(undefined) }}>Change</button>
+      </div>
+    )
+  }
+  return (
+    <div className="user-picker">
+      <input className="input" placeholder="Type at least 2 letters of a name or email…" value={text} onFocus={() => setOpen(true)}
+        onChange={(e) => { setText(e.target.value); setOpen(true); if (e.target.value.trim().length < 2) setResults(undefined) }} />
+      {open && results && (
+        <div className="user-results">
+          {results.length === 0 && <div className="dropdown-empty">No matching users</div>}
+          {results.map((u) => (
+            <button type="button" key={u.id} onClick={() => { onChange(u); setOpen(false) }}>
+              <span className="cell-name">{u.name}</span><span className="cell-sub">{u.email}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

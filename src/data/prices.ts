@@ -1,0 +1,171 @@
+// Price Master: FR-08 (#84138) single price records, FR-09 (#84139) bulk import of approved price lists.
+import { Tnd_offersService, Tnd_pricemastersService } from '../generated'
+import { Currency, OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
+import { bind, unwrap } from './repo'
+
+type Row = Record<string, unknown>
+const asRec = <T,>(rec: Row) => rec as unknown as T
+const str = (r: Row, k: string) => (r[k] == null ? '' : String(r[k]))
+const num = (r: Row, k: string) => (r[k] == null || r[k] === '' ? 0 : Number(r[k]))
+const lookup = (r: Row, k: string) => (r[`_${k}_value`] as string | undefined) || undefined
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+export interface PriceRecord {
+  id: string
+  refId: string
+  sourceType?: number
+  relatedOfferId?: string
+  currency?: number
+  unitPrice: number
+  priceDate: string
+  sourceReference: string
+  supplier: string
+  brand: string
+  model: string
+  shipping: number
+  customs: number
+  installation: number
+  vat: number
+  landed: number
+  status?: number
+  /** Rate to multiply by to reach a project's budget currency (SRS 6.4); 0 when not recorded. */
+  fxRate: number
+  attachmentName: string
+}
+
+function toPrice(r: Row): PriceRecord {
+  return {
+    id: str(r, 'tnd_pricemasterid'),
+    refId: lookup(r, 'tnd_deptequipref') ?? '',
+    sourceType: toChoice(r.tnd_sourcetype),
+    relatedOfferId: lookup(r, 'tnd_relatedoffer'),
+    currency: toChoice(r.tnd_currency),
+    unitPrice: num(r, 'tnd_unitprice'),
+    priceDate: str(r, 'tnd_pricedate').slice(0, 10),
+    sourceReference: str(r, 'tnd_sourcereference'),
+    supplier: str(r, 'tnd_supplier'),
+    brand: str(r, 'tnd_brand'),
+    model: str(r, 'tnd_model'),
+    shipping: num(r, 'tnd_shippingcost'),
+    customs: num(r, 'tnd_customscost'),
+    installation: num(r, 'tnd_installationcost'),
+    vat: num(r, 'tnd_vatcost'),
+    landed: num(r, 'tnd_landedunitcost'),
+    status: toChoice(r.tnd_status),
+    fxRate: num(r, 'tnd_fxratetobudgetcurrency'),
+    attachmentName: str(r, 'tnd_attachment_name'),
+  }
+}
+
+export async function listPrices(): Promise<PriceRecord[]> {
+  const rows = unwrap(await Tnd_pricemastersService.getAll({ filter: 'statecode eq 0', orderBy: ['tnd_pricedate desc'] }), 'Load Price Master')
+  return rows.map((x) => toPrice(x as unknown as Row))
+}
+
+/** SRS 6.4: the most recent Price Date among Approved records for a reference wins. */
+export function latestApproved(prices: PriceRecord[], refId: string | undefined): PriceRecord | undefined {
+  if (!refId) return undefined
+  let best: PriceRecord | undefined
+  for (const p of prices) {
+    if (p.refId !== refId || p.status !== PRICE_STATUS.Approved) continue
+    if (!best || p.priceDate > best.priceDate) best = p
+  }
+  return best
+}
+
+/** Landed Unit Cost = Unit Price + cost components (SRS 6.4). */
+export const landedCost = (p: Pick<PriceRecord, 'unitPrice' | 'shipping' | 'customs' | 'installation' | 'vat'>) =>
+  Math.round((p.unitPrice + p.shipping + p.customs + p.installation + p.vat) * 100) / 100
+
+export function money(amount: number, currency?: number): string {
+  const c = currency != null ? Currency[currency] ?? '' : ''
+  return `${c ? `${c} ` : ''}${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+}
+
+/* ---------- offers (read only here; created in Offers & Evaluation) ---------- */
+
+export interface OfferRef { id: string; name: string; supplier: string; refId?: string; status?: number }
+
+export async function listOffers(): Promise<OfferRef[]> {
+  const rows = unwrap(await Tnd_offersService.getAll({
+    select: ['tnd_offerid', 'tnd_name', 'tnd_supplier', '_tnd_deptequipref_value', 'tnd_status'], filter: 'statecode eq 0', orderBy: ['tnd_name asc'],
+  }), 'Load offers')
+  return rows.map((x) => {
+    const r = x as unknown as Row
+    return { id: str(r, 'tnd_offerid'), name: str(r, 'tnd_name'), supplier: str(r, 'tnd_supplier'), refId: lookup(r, 'tnd_deptequipref'), status: toChoice(r.tnd_status) }
+  })
+}
+
+export const isOfferSource = (s?: number) => s === SOURCE.SupplyChainOffer || s === SOURCE.CommercialOffer
+
+/**
+ * FR-08: a Purchase Order, or a price taken from an already-approved offer, is Approved immediately;
+ * everything else is Pending Approval evidence only.
+ */
+export function statusFor(sourceType: number | undefined, offer?: OfferRef): number {
+  if (sourceType === SOURCE.PurchaseOrder) return PRICE_STATUS.Approved
+  if (isOfferSource(sourceType) && offer?.status === OFFER_STATUS.Approved) return PRICE_STATUS.Approved
+  return PRICE_STATUS.Pending
+}
+
+/* ---------- writes ---------- */
+
+export interface PriceInput {
+  refId: string
+  refCode: string
+  sourceType: number
+  relatedOfferId?: string
+  currency: number
+  unitPrice: number
+  priceDate: string
+  sourceReference: string
+  supplier: string
+  brand: string
+  model: string
+  shipping: number
+  customs: number
+  installation: number
+  vat: number
+  status: number
+  fxRate?: number
+}
+
+function body(i: PriceInput): Row {
+  const rec: Row = {
+    tnd_name: [i.refCode, i.supplier.trim(), i.priceDate].filter(Boolean).join(' · ').slice(0, 200),
+    'tnd_DeptEquipRef@odata.bind': bind('tnd_deptequiprefs', i.refId),
+    tnd_sourcetype: i.sourceType, tnd_currency: i.currency, tnd_unitprice: i.unitPrice, tnd_pricedate: i.priceDate,
+    tnd_sourcereference: i.sourceReference.trim(), tnd_supplier: i.supplier.trim(), tnd_brand: i.brand.trim(), tnd_model: i.model.trim(),
+    tnd_shippingcost: i.shipping, tnd_customscost: i.customs, tnd_installationcost: i.installation, tnd_vatcost: i.vat,
+    tnd_landedunitcost: landedCost(i), tnd_status: i.status,
+  }
+  if (i.fxRate) { rec.tnd_fxratetobudgetcurrency = i.fxRate; rec.tnd_fxratedate = i.priceDate }
+  if (i.relatedOfferId) rec['tnd_RelatedOffer@odata.bind'] = bind('tnd_offers', i.relatedOfferId)
+  return rec
+}
+
+export async function createPrice(i: PriceInput, attachment?: File): Promise<PriceRecord> {
+  if (attachment && attachment.size > MAX_ATTACHMENT_BYTES) throw new Error('Attachment exceeds the 10 MB limit')
+  const created = unwrap(await Tnd_pricemastersService.create(asRec(body(i))), 'Save price record')
+  const id = created.tnd_pricemasterid
+  if (attachment) {
+    const up = await Tnd_pricemastersService.upload(id, 'tnd_attachment', attachment, attachment.name)
+    if (!up.success) {
+      // Don't keep a price record that lost its evidence.
+      await Tnd_pricemastersService.delete(id).catch(() => undefined)
+      unwrap(up, 'Upload attachment')
+    }
+  }
+  return {
+    id, refId: i.refId, sourceType: i.sourceType, relatedOfferId: i.relatedOfferId, currency: i.currency, unitPrice: i.unitPrice,
+    priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
+    shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status, fxRate: i.fxRate ?? 0,
+    attachmentName: attachment?.name ?? '',
+  }
+}
+
+/** Biomedical approval of a pending evidence row. */
+export async function approvePrice(id: string): Promise<void> {
+  unwrap(await Tnd_pricemastersService.update(id, asRec({ tnd_status: PRICE_STATUS.Approved })), 'Approve price')
+}

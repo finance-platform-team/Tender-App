@@ -33,10 +33,45 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "tnd_evaluationcriterions": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_evaluationcriterionid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "tnd_meps": {
     "tableId": "",
     "version": "",
     "primaryKey": "tnd_mepid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tnd_offerevaluations": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_offerevaluationid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tnd_offerevaluationscores": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_offerevaluationscoreid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tnd_offers": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_offerid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tnd_pricemasters": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_pricemasterid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },
@@ -61,10 +96,24 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "roles": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "roleid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "tnd_sourcefiles": {
     "tableId": "",
     "version": "",
     "primaryKey": "tnd_sourcefileid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "systemusers": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "systemuserid",
     "dataSourceType": "Dataverse",
     "apis": {}
   }

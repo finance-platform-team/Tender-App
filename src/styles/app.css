@@ -690,3 +690,5 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 @keyframes spin { to { transform: rotate(360deg); } }
 .btn-danger-ghost { color: var(--bad); }
 .btn-danger-ghost:hover { border-color: var(--bad); }
+.form-section { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; display: grid; gap: 4px; }
+.form-section .section-title { margin: 0; }

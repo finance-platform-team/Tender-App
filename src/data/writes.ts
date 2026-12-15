@@ -6,6 +6,7 @@ import {
 import { APPROVAL } from './choices'
 import { bind, loadProjectTree, unwrap } from './repo'
 import type { Project, SourceFile } from './types'
+import { listMeps, saveMep, type Mep } from './workspace'
 
 // Dataverse sets owner and state on create; the generated Base types still list them as required.
 type CreateArg<S extends { create: (r: never) => unknown }> = Parameters<S['create']>[0]
@@ -118,6 +119,8 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     roomMap.set(room.id, r.tnd_roomid)
     tick()
   })
+  // Manual lines carry their own MEP record; copy it with the line.
+  const manualMeps = src.lines.some((l) => !l.equipmentId) ? await listMeps() : new Map<string, Mep>()
   await inBatches(src.lines, 5, async (l) => {
     const roomId = roomMap.get(l.roomId)
     if (!roomId) return
@@ -136,7 +139,9 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     if (l.equipmentType != null) rec.tnd_equipmenttype = l.equipmentType
     if (l.quantityBasis != null) rec.tnd_quantitybasis = l.quantityBasis
     if (l.essentiality != null) rec.tnd_essentiality = l.essentiality
-    unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
+    const created = unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
+    const mep = l.equipmentId ? undefined : manualMeps.get(`line:${l.id}`)
+    if (mep) await saveMep({ lineId: created.tnd_roomequipmentlineid }, l.name, mep)
     tick()
   })
 }

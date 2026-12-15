@@ -6,10 +6,11 @@ import { BASIS, Essentiality, QuantityBasis, label } from '../data/choices'
 import {
   DUPLICATE_MSG, assetName, createReference, listAllReferences, listAssets, updateReference, type Asset, type ReferenceInput,
 } from '../data/reference'
-import type { Reference } from '../data/workspace'
+import { EMPTY_MEP, getMepRecord, saveMep, type Mep, type Reference } from '../data/workspace'
 import type { DepartmentMaster } from '../data/types'
 import { Drawer, EmptyState, StatusPill } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
+import { MepFields } from '../components/MepFields'
 import { useToast } from '../components/hooks'
 
 const ALL = 'all'
@@ -49,7 +50,7 @@ export function DepartmentReference() {
 
   const open = (r: Reference | 'new') => { setEditing(r); setDrawerKey((k) => k + 1) }
 
-  const onSave = async (input: ReferenceInput) => {
+  const onSave = async (input: ReferenceInput, mep?: Mep) => {
     const existing = editing && editing !== 'new' ? editing : undefined
     // AC-02: one record per department + equipment.
     const clash = (refs ?? []).find((r) => r.id !== existing?.id && r.departmentId === input.departmentId
@@ -57,6 +58,12 @@ export function DepartmentReference() {
     if (clash) throw new Error(DUPLICATE_MSG)
     const saved = existing ? await updateReference(existing.id, input) : await createReference(input)
     setRefs((list) => existing ? (list ?? []).map((r) => (r.id === saved.id ? saved : r)) : [...(list ?? []), saved])
+    if (mep) {
+      // The reference is saved; if MEP fails, say so instead of losing it.
+      try { await saveMep({ equipmentId: input.equipmentId }, input.name, mep) } catch (ex) {
+        throw new Error(`${saved.name} saved, but MEP requirements were not: ${errText(ex)}`)
+      }
+    }
     if (!existing && deptId !== ALL && deptId !== saved.departmentId) setDeptId(saved.departmentId)
     setEditing(undefined)
     toast(existing ? `${saved.name} updated` : `${saved.name} added to ${deptName.get(saved.departmentId) ?? 'the reference'}`)
@@ -158,7 +165,7 @@ export function DepartmentReference() {
 
 function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose, onSave }: {
   open: boolean; reference?: Reference; defaultDept: string; depts: DepartmentMaster[]; assets: Asset[]
-  onClose: () => void; onSave: (i: ReferenceInput) => Promise<void>
+  onClose: () => void; onSave: (i: ReferenceInput, mep?: Mep) => Promise<void>
 }) {
   const [f, setF] = useState(() => ({
     dept: reference?.departmentId ?? defaultDept,
@@ -174,6 +181,22 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (!busy) onClose() }
 
+  // MEP belongs to the equipment, so it is loaded for whichever equipment is selected.
+  const [mep, setMep] = useState<{ assetId: string; loaded: Mep; value: Mep; error?: string }>()
+  useEffect(() => {
+    if (!f.asset) return
+    let alive = true
+    getMepRecord({ equipmentId: f.asset })
+      .then((r) => { if (alive) setMep({ assetId: f.asset, loaded: r?.mep ?? EMPTY_MEP, value: r?.mep ?? EMPTY_MEP }) })
+      .catch((e) => { if (alive) setMep({ assetId: f.asset, loaded: EMPTY_MEP, value: EMPTY_MEP, error: errText(e) }) })
+    return () => { alive = false }
+  }, [f.asset])
+  const mepReady = !!f.asset && mep?.assetId === f.asset && !mep.error
+  const setM = (k: keyof Mep, v: string) => setMep((m) => m && ({
+    ...m, value: { ...m.value, [k]: k === 'dataPoints' ? (v.trim() === '' ? undefined : Number(v)) : v },
+  }))
+  const mepChanged = mepReady && JSON.stringify(mep!.value) !== JSON.stringify(mep!.loaded)
+
   const pickAsset = (id: string) => {
     const a = assets.find((x) => x.id === id)
     // Brand / Model start from the asset master; the planner can change the preferred ones.
@@ -188,13 +211,15 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
     if (!f.dept) { setErr('Select the department'); return }
     const qty = Number(f.qty)
     if (f.qty.trim() === '' || !(qty > 0)) { setErr('Standard Quantity must be more than 0'); return }
+    const dp = mep?.value.dataPoints
+    if (dp != null && !(Number.isInteger(dp) && dp >= 0)) { setErr('Data Points must be a whole number, 0 or more'); return }
     setBusy(true)
     try {
       await onSave({
         departmentId: f.dept, equipmentId: asset.id, name: assetName(asset),
         essentiality: f.ess ? Number(f.ess) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined,
         standardQty: qty, brand: f.brand, model: f.model,
-      })
+      }, mepChanged ? mep!.value : undefined)
     } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
   }
 
@@ -232,6 +257,18 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
           <Field label="Preferred Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
           <Field label="Preferred Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
         </div>
+
+        <div className="form-section">
+          <h3 className="section-title">MEP Requirements</h3>
+          <p className="page-sub" style={{ margin: 0 }}>
+            What the room must provide for this equipment. It belongs to the equipment, so it applies in every department that uses it. Leave all empty for none.
+          </p>
+        </div>
+        {!f.asset ? <div className="readiness-note" style={{ padding: 0 }}>Select the equipment first.</div>
+          : mep?.assetId !== f.asset ? <div className="readiness-note" style={{ padding: 0 }}>Loading MEP requirements…</div>
+          : mep.error ? <div className="form-error" role="alert">{mep.error}</div>
+          : <MepFields value={mep.value} onChange={setM} />}
+
         {err && <div className="form-error" role="alert">{err}</div>}
       </form>
     </Drawer>

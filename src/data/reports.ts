@@ -1,7 +1,7 @@
 // FR-13 (#84141): BOQ reports built from the live project tree, so preview and export always match current state.
 import type { Project, ProjectTree } from './types'
 import type { Budget } from './budget'
-import type { Mep } from './workspace'
+import { mepForLine, type Mep } from './workspace'
 import { ApprovalStatus, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
 import type { Cell, Sheet } from '../lib/xlsx'
 
@@ -65,7 +65,7 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
       ]
       if (type !== 'boq') cells.push(dash(label(EquipmentType, l.equipmentType)), dash(label(Essentiality, l.essentiality)), dash(l.brand), dash(l.model), l.refId ? 'Governed standard' : 'Manual line')
       if (type === 'requirements') {
-        const m = l.equipmentId ? c.meps.get(l.equipmentId) : undefined
+        const m = mepForLine(c.meps, l)
         if (!m) { noMep++; cells.push('No mapped MEP record', ...Array(MEP.length - 1).fill('')) }
         else cells.push(dash(m.powerSupply), dash(m.powerConsumption), m.dataPoints ?? '', dash(m.hotWater), dash(m.coldWater), dash(m.treatmentWater), dash(m.o2), dash(m.medicalAir), dash(m.scavenging), dash(m.drain), dash(m.notes))
       }

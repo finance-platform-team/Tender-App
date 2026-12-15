@@ -3,11 +3,12 @@ import { Boxes, Building, Check, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench
 import { listDepartmentMasters } from '../../data/repo'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
-  MAX_BEDS, getMep, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
+  EMPTY_MEP, MAX_BEDS, getMep, getMepRecord, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
 } from '../../data/workspace'
 import type { DepartmentMaster, EquipmentLine, ProjectDepartment, Room } from '../../data/types'
 import { Drawer, EmptyState, StatusPill } from '../../components/ui'
 import { ChoiceSelect, Field } from '../../components/form'
+import { MepFields } from '../../components/MepFields'
 
 const errText = (e: unknown) => (e as Error).message
 
@@ -176,7 +177,7 @@ export function StandardDrawer({ open, room, department, lines, onClose, onAdd }
 /* ---------- FR-05a AC-02: manual line ---------- */
 
 export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
-  open: boolean; room?: Room; line?: EquipmentLine; onClose: () => void; onSave: (i: ManualLineInput) => Promise<void>
+  open: boolean; room?: Room; line?: EquipmentLine; onClose: () => void; onSave: (i: ManualLineInput, mep?: Mep) => Promise<void>
 }) {
   const blank = () => line ? {
     name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
@@ -188,17 +189,36 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
 
+  // A manual line has no asset, so its MEP belongs to the line itself.
+  const lineId = line?.id
+  const [mep, setMep] = useState<{ loaded: Mep; value: Mep; ready: boolean; error?: string }>(
+    { loaded: EMPTY_MEP, value: EMPTY_MEP, ready: !lineId })
+  useEffect(() => {
+    if (!lineId) return
+    let alive = true
+    getMepRecord({ lineId })
+      .then((r) => { if (alive) setMep({ loaded: r?.mep ?? EMPTY_MEP, value: r?.mep ?? EMPTY_MEP, ready: true }) })
+      .catch((e) => { if (alive) setMep({ loaded: EMPTY_MEP, value: EMPTY_MEP, ready: false, error: errText(e) }) })
+    return () => { alive = false }
+  }, [lineId])
+  const setM = (k: keyof Mep, v: string) => setMep((m) => ({
+    ...m, value: { ...m.value, [k]: k === 'dataPoints' ? (v.trim() === '' ? undefined : Number(v)) : v },
+  }))
+  const mepChanged = mep.ready && JSON.stringify(mep.value) !== JSON.stringify(mep.loaded)
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const factor = Number(f.factor)
     if (!f.name.trim() || !f.type) { setErr('Complete equipment name and type'); return }
     if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
+    const dp = mep.value.dataPoints
+    if (dp != null && !(Number.isInteger(dp) && dp >= 0)) { setErr('Data Points must be a whole number, 0 or more'); return }
     setBusy(true)
     try {
       await onSave({
         name: f.name, equipmentType: Number(f.type), quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
         essentiality: f.ess ? Number(f.ess) : undefined, brand: f.brand, model: f.model,
-      })
+      }, mepChanged ? mep.value : undefined)
       setF(blank())
     } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
   }
@@ -227,6 +247,15 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
           <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
           <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
         </div>
+
+        <div className="form-section">
+          <h3 className="section-title">MEP Requirements</h3>
+          <p className="page-sub" style={{ margin: 0 }}>What the room must provide for this equipment. Leave all empty for none.</p>
+        </div>
+        {mep.error ? <div className="form-error" role="alert">{mep.error}</div>
+          : !mep.ready ? <div className="readiness-note" style={{ padding: 0 }}>Loading MEP requirements…</div>
+          : <MepFields value={mep.value} onChange={setM} />}
+
         {err && <div className="form-error" role="alert">{err}</div>}
       </form>
     </Drawer>
@@ -245,7 +274,7 @@ export function SpecsDrawer({ line, onClose, onEdit, onDeactivate }: {
   useEffect(() => {
     if (!lineId) return
     let alive = true
-    getMep(equipmentId)
+    getMep({ id: lineId, equipmentId })
       .then((mep) => { if (alive) setState({ lineId, mep }) })
       .catch((e) => { if (alive) setState({ lineId, err: errText(e) }) })
     return () => { alive = false }

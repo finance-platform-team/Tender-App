@@ -324,8 +324,7 @@
           "title": "Equipment",
           "x-ms-dataverse-attribute": "tnd_equipment",
           "x-ms-dataverse-type": "LookupType",
-          "x-ms-schema-name": "tnd_Equipment",
-          "required": true
+          "x-ms-schema-name": "tnd_Equipment"
         },
         "tnd_equipmentname": {
           "type": "string",
@@ -396,6 +395,22 @@
           "x-ms-schema-name": "tnd_PowerSupply",
           "maxLength": 100
         },
+        "tnd_roomequipmentline": {
+          "type": "string",
+          "title": "Room Equipment Line",
+          "x-ms-dataverse-attribute": "tnd_roomequipmentline",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_RoomEquipmentLine"
+        },
+        "tnd_roomequipmentlinename": {
+          "type": "string",
+          "title": "tnd_roomequipmentlinename",
+          "x-ms-dataverse-attribute": "tnd_roomequipmentlinename",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_RoomEquipmentLineName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "tnd_scavenging": {
           "type": "string",
           "title": "Scavenging",
@@ -439,7 +454,6 @@
         "owneridyominame",
         "owningbusinessunitname",
         "statecode",
-        "tnd_equipment",
         "tnd_mepid",
         "tnd_name"
       ]

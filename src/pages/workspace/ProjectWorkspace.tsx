@@ -4,7 +4,7 @@ import { Boxes, Building, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCc
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, QuantityBasis, label } from '../../data/choices'
 import {
-  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveRequiredQty, updateManualLine, updateRoom, variance,
+  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, variance,
 } from '../../data/workspace'
 import type { EquipmentLine, Room } from '../../data/types'
 import { PRICE_STATUS } from '../../data/choices'
@@ -305,19 +305,29 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
       <ManualLineDrawer
         key={`m${panelKey}`} open={panel === 'manual' || panel === 'manual-edit'} room={room}
         line={panel === 'manual-edit' ? editLine : undefined} onClose={close}
-        onSave={async (i) => {
+        onSave={async (i, mep) => {
           if (!room) return
+          // The line is saved first; if MEP then fails, keep the line, close the form (so Save can't
+          // add it twice) and say so.
+          const withMep = async (lineId: string, name: string): Promise<string | undefined> => {
+            if (!mep) return
+            try { await saveMep({ lineId }, name, mep) } catch (e) {
+              return `${name} saved, but MEP requirements were not: ${(e as Error).message}`
+            }
+          }
           if (panel === 'manual-edit' && editLine) {
             const u = await updateManualLine(editLine, room, i)
             setTree((t) => ({ ...t, lines: t.lines.map((x) => (x.id === u.id ? u : x)) }))
+            const mepErr = await withMep(u.id, u.name)
             close()
-            toast(`${u.name} saved`)
+            toast(mepErr ?? `${u.name} saved`)
             return
           }
           const l = await addManualLine(room, i)
           setTree((t) => ({ ...t, lines: [...t.lines, l] }))
+          const mepErr = await withMep(l.id, l.name)
           close()
-          toast(`${l.name} added`)
+          toast(mepErr ?? `${l.name} added`)
         }}
       />
       <SpecsDrawer line={specsLine} onClose={() => setSpecsLine(undefined)}

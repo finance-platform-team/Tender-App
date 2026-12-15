@@ -14,7 +14,7 @@ const asRec = <T,>(rec: Row) => rec as unknown as T
 
 const ES = {
   projects: 'tnd_boqprojects', projectDepartments: 'tnd_projectdepartments', rooms: 'tnd_rooms',
-  departments: 'cr603_chklst_departmentses', references: 'tnd_deptequiprefs', assets: 'cr603_assetses',
+  departments: 'cr603_chklst_departmentses', references: 'tnd_deptequiprefs', assets: 'cr603_assetses', lines: 'tnd_roomequipmentlines',
 } as const
 
 export const MAX_BEDS = 300
@@ -88,25 +88,78 @@ function toMep(r: Row): Mep {
   }
 }
 
-/** FR-06: MEP record mapped to the line's equipment, or undefined ("No mapped MEP record"). */
-export async function getMep(equipmentId?: string): Promise<Mep | undefined> {
-  if (!equipmentId) return undefined
-  const rows = unwrap(await Tnd_mepsService.getAll({ filter: `_tnd_equipment_value eq ${equipmentId} and statecode eq 0`, top: 1 }), 'Load MEP requirements')
-  const r = rows[0] as unknown as Row | undefined
-  return r ? toMep(r) : undefined
+export const EMPTY_MEP: Mep = {
+  powerSupply: '', powerConsumption: '', dataPoints: undefined, hotWater: '', coldWater: '', treatmentWater: '',
+  o2: '', medicalAir: '', scavenging: '', drain: '', notes: '',
 }
 
-/** All active MEP records keyed by equipment (asset) id, for reports. */
+const mepIsEmpty = (m: Mep) => m.dataPoints == null && Object.entries(m).every(([k, v]) => k === 'dataPoints' || !String(v ?? '').trim())
+
+/**
+ * Where an MEP record belongs: an equipment of the asset master (standard lines, shared by every
+ * department), or one manual line (which has no asset).
+ */
+export type MepTarget = { equipmentId: string } | { lineId: string }
+
+const mepFilter = (t: MepTarget) => 'equipmentId' in t
+  ? `_tnd_equipment_value eq ${t.equipmentId} and statecode eq 0`
+  : `_tnd_roomequipmentline_value eq ${t.lineId} and statecode eq 0`
+
+/** The active MEP record for an equipment or a manual line, with its id, for editing. */
+export async function getMepRecord(target: MepTarget): Promise<{ id: string; mep: Mep } | undefined> {
+  const rows = unwrap(await Tnd_mepsService.getAll({ filter: mepFilter(target), top: 1 }), 'Load MEP requirements')
+  const r = rows[0] as unknown as Row | undefined
+  return r ? { id: String(r.tnd_mepid), mep: toMep(r) } : undefined
+}
+
+/**
+ * Saves MEP requirements for an equipment (applies in every department that uses it) or for a manual line.
+ * Clearing every field deactivates the record (nothing is deleted).
+ */
+export async function saveMep(target: MepTarget, name: string, mep: Mep): Promise<void> {
+  const current = await getMepRecord(target)
+  const equipmentName = name
+  const t = (v: string) => v.trim() || null
+  const rec: Row = {
+    tnd_name: equipmentName, tnd_powersupply: t(mep.powerSupply), tnd_consumption: t(mep.powerConsumption),
+    tnd_datapoints: mep.dataPoints ?? null, tnd_hotwater: t(mep.hotWater), tnd_coldwater: t(mep.coldWater),
+    tnd_treatmentwater: t(mep.treatmentWater), tnd_o2: t(mep.o2), tnd_medicalair: t(mep.medicalAir),
+    tnd_scavenging: t(mep.scavenging), tnd_drain: t(mep.drain), tnd_notes: t(mep.notes),
+  }
+  if (mepIsEmpty(mep)) {
+    if (current) unwrap(await Tnd_mepsService.update(current.id, asRec({ statecode: 1, statuscode: 2 })), 'Deactivate MEP requirements')
+    return
+  }
+  if (current) {
+    unwrap(await Tnd_mepsService.update(current.id, asRec(rec)), 'Save MEP requirements')
+  } else {
+    if ('equipmentId' in target) rec['tnd_Equipment@odata.bind'] = bind(ES.assets, target.equipmentId)
+    else rec['tnd_RoomEquipmentLine@odata.bind'] = bind(ES.lines, target.lineId)
+    unwrap(await Tnd_mepsService.create(asRec(rec)), 'Save MEP requirements')
+  }
+}
+
+/** FR-06: the line's MEP — its equipment's for standard lines, its own for manual lines — or undefined ("No mapped MEP record"). */
+export async function getMep(line: Pick<EquipmentLine, 'id' | 'equipmentId'>): Promise<Mep | undefined> {
+  return (await getMepRecord(line.equipmentId ? { equipmentId: line.equipmentId } : { lineId: line.id }))?.mep
+}
+
+/** All active MEP records, keyed "eq:<asset id>" and "line:<line id>"; read with mepForLine(). */
 export async function listMeps(): Promise<Map<string, Mep>> {
   const rows = unwrap(await Tnd_mepsService.getAll({ filter: 'statecode eq 0' }), 'Load MEP requirements')
   const m = new Map<string, Mep>()
   for (const x of rows) {
     const r = x as unknown as Row
     const eq = r._tnd_equipment_value as string | undefined
-    if (eq && !m.has(eq)) m.set(eq, toMep(r))
+    const line = r._tnd_roomequipmentline_value as string | undefined
+    const key = eq ? `eq:${eq}` : line ? `line:${line}` : undefined
+    if (key && !m.has(key)) m.set(key, toMep(r))
   }
   return m
 }
+
+export const mepForLine = (meps: Map<string, Mep>, l: Pick<EquipmentLine, 'id' | 'equipmentId'>) =>
+  l.equipmentId ? meps.get(`eq:${l.equipmentId}`) : meps.get(`line:${l.id}`)
 
 /* ---------- FR-04a: departments ---------- */
 

@@ -73,7 +73,7 @@ interface CreateProps { open: boolean; projects: Project[]; onClose: () => void;
 
 function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps) {
   const { setProjects, selectProject } = useProjects()
-  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', baselineId: '' })
+  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', revision: '', baselineId: '' })
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState<string>()
@@ -96,6 +96,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
         country: f.country ? Number(f.country) : undefined,
         projectType: f.projectType ? Number(f.projectType) : undefined,
         budgetCurrency: f.currency ? Number(f.currency) : undefined,
+        designRevision: f.revision,
         baselineId: f.baselineId || undefined,
       }, setBusy)
       setProjects((list) => [...list, created].sort((a, b) => a.name.localeCompare(b.name)))
@@ -162,6 +163,9 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
             <input className="input" type="date" value={today()} readOnly aria-readonly="true" tabIndex={-1} />
           </Field>
         </div>
+        <Field label="Design Revision" hint="The approved design revision this BOQ is planned from. You can set it later in Project Setup.">
+          <input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R01"' maxLength={50} />
+        </Field>
         {err && <ScrollIntoView key={err}><div className="form-error" role="alert">{err}</div></ScrollIntoView>}
       </form>
     </Drawer>
@@ -180,7 +184,7 @@ function ScrollIntoView({ children }: { children: ReactNode }) {
 function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavigate: (p: PageId) => void; toast: (t: string) => void }) {
   const { setProjects } = useProjects()
   const init = () => ({
-    code: project.code, hospital: project.hospital, country: project.country?.toString() ?? '',
+    hospital: project.hospital, country: project.country?.toString() ?? '',
     revision: project.designRevision, approval: project.approvalStatus?.toString() ?? '',
   })
   const [f, setF] = useState(init)
@@ -195,13 +199,13 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
     setBusy(true)
     try {
       const input = {
-        code: f.code, hospital: f.hospital, designRevision: f.revision,
+        hospital: f.hospital, designRevision: f.revision,
         country: f.country ? Number(f.country) : undefined,
         approvalStatus: f.approval ? Number(f.approval) : undefined,
       }
       await saveProjectSetup(project.id, input)
       setProjects((list) => list.map((p) => (p.id === project.id ? {
-        ...p, code: input.code.trim(), hospital: input.hospital.trim(), designRevision: input.designRevision.trim(),
+        ...p, hospital: input.hospital.trim(), designRevision: input.designRevision.trim(),
         country: input.country, approvalStatus: input.approvalStatus,
       } : p)))
       setSaved(true)
@@ -220,7 +224,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         <div style={{ minWidth: 0 }}>
           <h2 className="section-title" style={{ margin: 0 }}>Project Setup — {project.name}</h2>
           <div className="page-sub">
-            Created {project.creationDate ?? '—'}{project.projectType != null ? ` · ${label(ProjectType, project.projectType)}` : ''}
+            {project.code ? `${project.code} · ` : ''}Created {project.creationDate ?? '—'}{project.projectType != null ? ` · ${label(ProjectType, project.projectType)}` : ''}
             {project.budgetCurrency != null ? ` · ${label(Currency, project.budgetCurrency)}` : ''}
           </div>
         </div>
@@ -228,12 +232,12 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
       </div>
       <form className="form-grid card-body" onSubmit={save} noValidate>
         <div className="form-row three">
-          <Field label="Project Code"><input className="input" value={f.code} onChange={(e) => set('code', e.target.value)} maxLength={100} /></Field>
+          <Field label="Project Code" hint="Assigned automatically"><input className="input" value={project.code || 'Assigned on save'} readOnly aria-readonly="true" tabIndex={-1} /></Field>
           <Field label="Hospital" required><input className="input" value={f.hospital} onChange={(e) => set('hospital', e.target.value)} maxLength={200} /></Field>
           <Field label="Country"><Select value={f.country} onChange={(v) => set('country', v)} map={Country} /></Field>
         </div>
         <div className="form-row three">
-          <Field label="Design Revision" hint='For example "R02"'><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} maxLength={50} /></Field>
+          <Field label="Design Revision" hint={f.revision ? 'The approved design revision' : 'Not set yet — enter the approved revision'}><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R02"' maxLength={50} /></Field>
           <Field label="Approval Status"><Select value={f.approval} onChange={(v) => set('approval', v)} map={ApprovalStatus} /></Field>
         </div>
         {err && <div className="form-error" role="alert">{err}</div>}

@@ -35,6 +35,7 @@ export interface NewProjectInput {
   projectType?: number
   budgetCurrency?: number
   creationDate: string
+  designRevision?: string
   baselineId?: string
 }
 
@@ -52,20 +53,24 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
   if (input.country != null) rec.tnd_country = input.country
   if (input.projectType != null) rec.tnd_projecttype = input.projectType
   if (input.budgetCurrency != null) rec.tnd_budgetcurrency = input.budgetCurrency
+  if (input.designRevision?.trim()) rec.tnd_designrevision = input.designRevision.trim()
   if (input.mode === 'baseline' && input.baselineId) rec['tnd_SourceBaselineProject@odata.bind'] = bind(ES.projects, input.baselineId)
 
   const created = unwrap(await Tnd_boqprojectsService.create(asCreate(Tnd_boqprojectsService, rec)), 'Create project')
+  // Project Code is a Dataverse auto-number (PRJ-xxxx); read it back after create.
+  const fresh = await Tnd_boqprojectsService.get(created.tnd_boqprojectid, { select: ['tnd_projectcode'] })
+  const code = (fresh.success && fresh.data?.tnd_projectcode) || created.tnd_projectcode || ''
   const project: Project = {
     id: created.tnd_boqprojectid,
     name: rec.tnd_name as string,
-    code: '',
+    code,
     hospital: rec.tnd_hospital as string,
     country: input.country,
     projectType: input.projectType,
     budgetCurrency: input.budgetCurrency,
     creationDate: input.creationDate,
     designIntakeMode: rec.tnd_designintakemode as number,
-    designRevision: '',
+    designRevision: (rec.tnd_designrevision as string | undefined) ?? '',
     approvalStatus: APPROVAL.Draft,
     sourceBaselineId: input.mode === 'baseline' ? input.baselineId : undefined,
   }
@@ -137,17 +142,15 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
 }
 
 export interface ProjectSetupInput {
-  code: string
   hospital: string
   country?: number
   designRevision: string
   approvalStatus?: number
 }
 
-/** FR-03 AC-01: saves the approved project setup. */
+/** FR-03 AC-01: saves the approved project setup. Project Code is a system auto-number and is never written. */
 export async function saveProjectSetup(id: string, s: ProjectSetupInput): Promise<void> {
   const rec: Record<string, unknown> = {
-    tnd_projectcode: s.code.trim(),
     tnd_hospital: s.hospital.trim(),
     tnd_designrevision: s.designRevision.trim(),
     tnd_country: s.country ?? null,

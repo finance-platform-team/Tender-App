@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Boxes, Building, Check, DoorOpen, PencilLine, Plus, Wrench } from 'lucide-react'
+import { Boxes, Building, Check, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench } from 'lucide-react'
 import { listDepartmentMasters } from '../../data/repo'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
@@ -175,10 +175,13 @@ export function StandardDrawer({ open, room, department, lines, onClose, onAdd }
 
 /* ---------- FR-05a AC-02: manual line ---------- */
 
-export function ManualLineDrawer({ open, room, onClose, onSave }: {
-  open: boolean; room?: Room; onClose: () => void; onSave: (i: ManualLineInput) => Promise<void>
+export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
+  open: boolean; room?: Room; line?: EquipmentLine; onClose: () => void; onSave: (i: ManualLineInput) => Promise<void>
 }) {
-  const blank = () => ({ name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' })
+  const blank = () => line ? {
+    name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
+    factor: String(line.factor), ess: line.essentiality?.toString() ?? '', brand: line.brand ?? '', model: line.model ?? '',
+  } : { name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' }
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -201,8 +204,9 @@ export function ManualLineDrawer({ open, room, onClose, onSave }: {
   }
 
   const preview = standardQty(f.basis ? Number(f.basis) : undefined, Number(f.factor) || 0, room?.beds ?? 0)
+  const basisSame = !!line && f.basis === (line.quantityBasis?.toString() ?? '') && Number(f.factor) === line.factor
   return (
-    <Drawer open={open} title="Add Manual Line" icon={<PencilLine />} onClose={close} footer={<>
+    <Drawer open={open} title={line ? 'Edit Manual Line' : 'Add Manual Line'} icon={<PencilLine />} onClose={close} footer={<>
       <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
       <button className="btn btn-primary" type="submit" form="manual-form" disabled={busy}>{busy ? 'Saving…' : 'Save Line'}</button>
     </>}>
@@ -212,7 +216,9 @@ export function ManualLineDrawer({ open, room, onClose, onSave }: {
         <Field label="Equipment Type" required><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>
-          <Field label="Quantity / Ratio" hint={`Required Qty in ${room?.roomMark ?? 'this room'}: ${preview}`}>
+          <Field label="Quantity / Ratio" hint={basisSame
+            ? `Required Qty stays ${line!.requiredQty}`
+            : `Required Qty in ${room?.roomMark ?? 'this room'}: ${preview}`}>
             <input className="input" type="number" min={0} step="any" value={f.factor} onChange={(e) => set('factor', e.target.value)} />
           </Field>
         </div>
@@ -229,7 +235,9 @@ export function ManualLineDrawer({ open, room, onClose, onSave }: {
 
 /* ---------- FR-06: specs & MEP ---------- */
 
-export function SpecsDrawer({ line, onClose }: { line?: EquipmentLine; onClose: () => void }) {
+export function SpecsDrawer({ line, onClose, onEdit, onDeactivate }: {
+  line?: EquipmentLine; onClose: () => void; onEdit: (l: EquipmentLine) => void; onDeactivate: (l: EquipmentLine) => void
+}) {
   const [state, setState] = useState<{ lineId: string; mep?: Mep; err?: string }>()
   const lineId = line?.id
   const equipmentId = line?.equipmentId
@@ -248,7 +256,13 @@ export function SpecsDrawer({ line, onClose }: { line?: EquipmentLine; onClose: 
   const v = (s: string | number | undefined) => (s === undefined || s === '' ? '—' : String(s))
 
   return (
-    <Drawer open={!!line} title={line ? `Specs & MEP — ${line.name}` : 'Specs & MEP'} icon={<Wrench />} onClose={onClose} footer={<button className="btn" onClick={onClose}>Close</button>}>
+    <Drawer open={!!line} title={line ? `Specs & MEP — ${line.name}` : 'Specs & MEP'} icon={<Wrench />} onClose={onClose} footer={<>
+      {line && !line.refId && !line.isRemoved && <>
+        <button className="btn btn-danger-ghost" onClick={() => onDeactivate(line)} style={{ marginRight: 'auto' }}><Ban /> Deactivate Line</button>
+        <button className="btn" onClick={() => onEdit(line)}><Pencil /> Edit Line</button>
+      </>}
+      <button className="btn" onClick={onClose}>Close</button>
+    </>}>
       {line && (
         <>
           <h3 className="section-title">Specifications</h3>
@@ -260,6 +274,11 @@ export function SpecsDrawer({ line, onClose }: { line?: EquipmentLine; onClose: 
             <Detail k="Quantity Basis" v={`${line.factor} ${label(QuantityBasis, line.quantityBasis) || ''}`.trim()} />
             <Detail k="Source" v={line.refId ? 'Governed standard' : 'Manual line'} />
           </dl>
+          {line.refId && (
+            <p className="page-sub" style={{ margin: '8px 0 0' }}>
+              These specifications come from the governed standard. Change them in Department Equipment Reference; in this room you can change Required Qty only.
+            </p>
+          )}
           <h3 className="section-title" style={{ marginTop: 20 }}>MEP Requirements</h3>
           {!ready && <div className="dropdown-empty">Loading…</div>}
           {ready && state?.err && <div className="form-error" role="alert">{state.err}</div>}

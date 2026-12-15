@@ -206,6 +206,35 @@ export async function addManualLine(room: Room, i: ManualLineInput): Promise<Equ
   }
 }
 
+/**
+ * Edits a manual line (lines from the governed standard are edited in Department Equipment Reference).
+ * Required Qty is recalculated only when the basis or quantity changes, so a manual override survives other edits.
+ */
+export async function updateManualLine(line: EquipmentLine, room: Room, i: ManualLineInput): Promise<EquipmentLine> {
+  if (line.refId) throw new Error('Lines from the governed standard are edited in Department Equipment Reference')
+  const basisChanged = i.quantityBasis !== line.quantityBasis || i.factor !== line.factor
+  const requiredQty = basisChanged ? standardQty(i.quantityBasis, i.factor, room.beds) : line.requiredQty
+  const rec: Row = {
+    tnd_name: i.name.trim(), tnd_factor: i.factor, tnd_requiredqty: requiredQty,
+    tnd_brand: i.brand.trim() || null, tnd_model: i.model.trim() || null,
+    tnd_equipmenttype: i.equipmentType ?? null, tnd_quantitybasis: i.quantityBasis ?? null, tnd_essentiality: i.essentiality ?? null,
+  }
+  unwrap(await Tnd_roomequipmentlinesService.update(line.id, asRec(rec)), `Save ${i.name}`)
+  return {
+    ...line, name: i.name.trim(), equipmentType: i.equipmentType, quantityBasis: i.quantityBasis, factor: i.factor,
+    essentiality: i.essentiality, brand: i.brand.trim(), model: i.model.trim(), requiredQty,
+  }
+}
+
+/**
+ * Deactivates a manual line: it leaves the active plan (Budget, Reports, Dashboard skip removed lines)
+ * but the record is kept and can be restored. Nothing is deleted.
+ */
+export async function deactivateManualLine(line: EquipmentLine): Promise<void> {
+  if (line.refId) throw new Error('Lines from the governed standard are removed with Clear Room')
+  unwrap(await Tnd_roomequipmentlinesService.update(line.id, asRec({ tnd_isremoved: true })), `Deactivate ${line.name}`)
+}
+
 /** AC-03..05: saves an edited Required Qty. Standardized Qty is never touched (NFR-01). */
 export async function saveRequiredQty(lineId: string, qty: number): Promise<void> {
   unwrap(await Tnd_roomequipmentlinesService.update(lineId, asRec({ tnd_requiredqty: qty })), 'Save Required Qty')

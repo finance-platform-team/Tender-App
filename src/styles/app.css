@@ -688,3 +688,5 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 .pdf-error { color: var(--bad, #c0392b); }
 .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.btn-danger-ghost { color: var(--bad); }
+.btn-danger-ghost:hover { border-color: var(--bad); }

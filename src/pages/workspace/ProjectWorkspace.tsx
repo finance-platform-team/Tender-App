@@ -4,7 +4,7 @@ import { Boxes, Building, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCc
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, QuantityBasis, label } from '../../data/choices'
 import {
-  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, restoreLine, saveRequiredQty, updateRoom, variance,
+  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveRequiredQty, updateManualLine, updateRoom, variance,
 } from '../../data/workspace'
 import type { EquipmentLine, Room } from '../../data/types'
 import { PRICE_STATUS } from '../../data/choices'
@@ -15,7 +15,7 @@ import { useConfirm, useToast } from '../../components/hooks'
 import { DepartmentDrawer, ManualLineDrawer, RoomDrawer, SpecsDrawer, StandardDrawer } from './drawers'
 
 type Sel = { kind: 'dept'; id: string } | { kind: 'room'; id: string }
-type Panel = 'dept' | 'room-new' | 'room-edit' | 'standard' | 'manual' | undefined
+type Panel = 'dept' | 'room-new' | 'room-edit' | 'standard' | 'manual' | 'manual-edit' | undefined
 
 const fmtSigned = (n: number) => (n > 0 ? `+${n}` : String(n))
 const fmtPct = (n?: number) => (n === undefined ? '—' : `${n > 0 ? '+' : ''}${Number.isInteger(n) ? n : n.toFixed(1)}%`)
@@ -26,6 +26,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [panel, setPanel] = useState<Panel>()
   const [panelKey, setPanelKey] = useState(0)
   const [specsLine, setSpecsLine] = useState<EquipmentLine>()
+  const [editLine, setEditLine] = useState<EquipmentLine>()
   const [showRemoved, setShowRemoved] = useState(false)
   const [clearing, setClearing] = useState(false)
   const { toast, node: toastNode } = useToast()
@@ -115,6 +116,21 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
     } catch (e) {
       toast((e as Error).message); reloadTree()
     } finally { setClearing(false) }
+  }
+
+  const onDeactivateLine = async (l: EquipmentLine) => {
+    const ok = await confirm({
+      title: `Deactivate ${l.name}?`,
+      message: 'This manual line leaves the active plan, budget and reports. It is not deleted: you can restore it from the removed lines of this room.',
+      confirmLabel: 'Deactivate Line', danger: true,
+    })
+    if (!ok) return
+    try {
+      await deactivateManualLine(l)
+      setTree((t) => ({ ...t, lines: t.lines.map((x) => (x.id === l.id ? { ...x, isRemoved: true } : x)) }))
+      setSpecsLine(undefined)
+      toast(`${l.name} deactivated`)
+    } catch (e) { toast((e as Error).message) }
   }
 
   const onRestore = async (l: EquipmentLine) => {
@@ -242,15 +258,15 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
               {removed.length > 0 && (
                 <div className="removed-block">
                   <button className="btn btn-ghost" onClick={() => setShowRemoved((s) => !s)}>
-                    {showRemoved ? 'Hide' : 'Show'} {removed.length} removed line{removed.length === 1 ? '' : 's'} (baseline retained)
+                    {showRemoved ? 'Hide' : 'Show'} {removed.length} removed line{removed.length === 1 ? '' : 's'}
                   </button>
                   {showRemoved && (
                     <table className="data static removed">
                       <tbody>
                         {removed.map((l) => (
                           <tr key={l.id}>
-                            <td className="cell-name">{l.name}</td>
-                            <td className="r">Standardized Qty {l.standardizedQty}</td>
+                            <td className="cell-name">{l.name}{!l.refId && <> <StatusPill tone="info">Manual</StatusPill></>}</td>
+                            <td className="r">{l.refId ? `Standardized Qty ${l.standardizedQty}` : `Required Qty ${l.requiredQty}`}</td>
                             <td className="r"><button className="btn btn-ghost" onClick={() => void onRestore(l)}><RotateCcw /> Restore</button></td>
                           </tr>
                         ))}
@@ -287,16 +303,26 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
         }}
       />
       <ManualLineDrawer
-        key={`m${panelKey}`} open={panel === 'manual'} room={room} onClose={close}
+        key={`m${panelKey}`} open={panel === 'manual' || panel === 'manual-edit'} room={room}
+        line={panel === 'manual-edit' ? editLine : undefined} onClose={close}
         onSave={async (i) => {
           if (!room) return
+          if (panel === 'manual-edit' && editLine) {
+            const u = await updateManualLine(editLine, room, i)
+            setTree((t) => ({ ...t, lines: t.lines.map((x) => (x.id === u.id ? u : x)) }))
+            close()
+            toast(`${u.name} saved`)
+            return
+          }
           const l = await addManualLine(room, i)
           setTree((t) => ({ ...t, lines: [...t.lines, l] }))
           close()
           toast(`${l.name} added`)
         }}
       />
-      <SpecsDrawer line={specsLine} onClose={() => setSpecsLine(undefined)} />
+      <SpecsDrawer line={specsLine} onClose={() => setSpecsLine(undefined)}
+        onEdit={(l) => { setSpecsLine(undefined); setEditLine(l); open('manual-edit') }}
+        onDeactivate={(l) => void onDeactivateLine(l)} />
       {modal}
       {toastNode}
     </div>

@@ -73,7 +73,7 @@ interface CreateProps { open: boolean; projects: Project[]; onClose: () => void;
 
 function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps) {
   const { setProjects, selectProject } = useProjects()
-  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', date: today(), baselineId: '' })
+  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', baselineId: '' })
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState<string>()
@@ -84,7 +84,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     e.preventDefault()
     const name = f.name.trim()
     // AC-03: required fields
-    if (!name || !f.hospital.trim() || !f.date) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
+    if (!name || !f.hospital.trim()) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
     // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
     if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
     if (f.mode === 'baseline' && !f.baselineId) { setErr('Select the Source Baseline project to copy'); return }
@@ -92,7 +92,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     setBusy('Creating project…')
     try {
       const created = await createProject({
-        mode: f.mode, name, hospital: f.hospital, creationDate: f.date,
+        mode: f.mode, name, hospital: f.hospital, creationDate: today(), // set by the system, not editable
         country: f.country ? Number(f.country) : undefined,
         projectType: f.projectType ? Number(f.projectType) : undefined,
         budgetCurrency: f.currency ? Number(f.currency) : undefined,
@@ -158,8 +158,8 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
           <Field label="Budget Currency">
             <Select value={f.currency} onChange={(v) => set('currency', v)} map={Currency} />
           </Field>
-          <Field label="Creation Date" required>
-            <input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} />
+          <Field label="Creation Date" hint="Set automatically to the day the project is created">
+            <input className="input" type="date" value={today()} readOnly aria-readonly="true" tabIndex={-1} />
           </Field>
         </div>
         {err && <ScrollIntoView key={err}><div className="form-error" role="alert">{err}</div></ScrollIntoView>}

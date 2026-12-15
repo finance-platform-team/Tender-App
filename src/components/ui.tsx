@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Download, X } from 'lucide-react'
 import { useEscape } from './hooks'
-import { PdfPages } from './PdfPages'
+import { ImageCanvas, PdfPages } from './PdfPages'
+import type { StoredFile } from '../data/files'
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'accent' | 'none'
 
@@ -51,8 +52,8 @@ export function Drawer({ open, title, icon, onClose, children, footer, wide }: D
 
 /* ---------- In-app file viewer (PDF / image) ---------- */
 
-export function FileViewer({ name, url, preview, onDownload, onClose }: {
-  name: string; url: string; preview: 'pdf' | 'text' | 'image'; onDownload: () => void; onClose: () => void
+export function FileViewer({ name, file, error, onDownload, onClose }: {
+  name: string; file?: StoredFile; error?: string; onDownload: () => void; onClose: () => void
 }) {
   useEscape(true, onClose)
   return (
@@ -60,11 +61,13 @@ export function FileViewer({ name, url, preview, onDownload, onClose }: {
       <div className="file-viewer" role="dialog" aria-modal="true" aria-label={name} onClick={(e) => e.stopPropagation()}>
         <div className="file-viewer-head">
           <span className="file-viewer-name" title={name}>{name}</span>
-          <button className="btn" onClick={onDownload}><Download /> Download</button>
+          <button className="btn" onClick={onDownload} disabled={!file}><Download /> Download</button>
           <button className="close-btn" onClick={onClose} aria-label="Close"><X /></button>
         </div>
         <div className="file-viewer-body">
-          {preview === 'image' ? <img src={url} alt={name} /> : preview === 'pdf' ? <PdfPages url={url} /> : <iframe src={url} title={name} />}
+          {error ? <div className="pdf-msg pdf-error">{error}</div>
+            : !file ? <div className="pdf-msg"><span className="spinner" /> Downloading file… Large files can take a while.</div>
+            : file.preview === 'image' ? <ImageCanvas blob={file.blob} name={file.name} /> : <PdfPages bytes={file.bytes} />}
         </div>
       </div>
     </div>

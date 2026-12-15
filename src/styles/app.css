@@ -682,3 +682,9 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 .pdf-page { background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
 .pdf-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13.5px; padding: 24px; text-align: center; }
 .file-viewer { height: min(860px, calc(100vh - 110px)); }
+.image-canvas { place-self: center; max-width: 100%; max-height: 100%; object-fit: contain; }
+.pdf-page { max-width: 100%; height: auto; }
+.pdf-msg { gap: 10px; grid-auto-flow: column; }
+.pdf-error { color: var(--bad, #c0392b); }
+.spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -6,7 +6,8 @@ import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
 import type { Project, SourceFile } from '../data/types'
-import { fetchStoredFile, revokeStoredFile, saveStoredFile, type StoredFile } from '../data/files'
+import { fetchStoredFile, previewKind, saveStoredFile, type StoredFile } from '../data/files'
+import { preloadPdfJs } from '../data/pdfjs'
 import type { PageId } from '../screens'
 import { Drawer, EmptyState, FileViewer, StatusPill, type Tone } from '../components/ui'
 import { ChoiceSelect as Select, Field } from '../components/form'
@@ -260,21 +261,29 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [opening, setOpening] = useState<string>()
-  const [viewing, setViewing] = useState<StoredFile>()
+  /** The file shown in the viewer; file is set once the download finishes. */
+  const [viewing, setViewing] = useState<{ id: string; name: string; file?: StoredFile; error?: string }>()
   const [err, setErr] = useState<string>()
 
-  const closeViewer = () => setViewing((v) => { if (v) revokeStoredFile(v); return undefined })
+  const closeViewer = () => setViewing(undefined)
+  // Have pdf.js ready before a PDF is opened.
+  const hasPdf = tree.sourceFiles.some((s) => previewKind(s.name) === 'pdf')
+  useEffect(() => { if (hasPdf) void preloadPdfJs().catch(() => undefined) }, [hasPdf])
 
-  /** PDFs and images open in the in-app viewer; other files (DWG, Excel…) download. */
+  /** PDFs and images open in the in-app viewer (shown at once while downloading); other files download. */
   const open = async (s: SourceFile) => {
     setErr(undefined)
-    setOpening(s.id)
+    const viewable = !!previewKind(s.name)
+    if (viewable) setViewing({ id: s.id, name: s.name })
+    else setOpening(s.id)
     try {
       const f = await fetchStoredFile('tnd_sourcefiles', s.id, 'tnd_file', s.name)
-      if (f.preview) setViewing(f)
-      else { saveStoredFile(f); setTimeout(() => revokeStoredFile(f), 1000) }
+      if (viewable) setViewing((v) => (v?.id === s.id ? { ...v, file: f } : v))
+      else saveStoredFile(f)
     } catch (ex) {
-      setErr((ex as Error).message)
+      const msg = (ex as Error).message
+      if (viewable) setViewing((v) => (v?.id === s.id ? { ...v, error: msg } : v))
+      else setErr(msg)
     } finally {
       setOpening(undefined)
     }
@@ -340,8 +349,9 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
           </table>
         </div>
       )}
-      {viewing?.preview && (
-        <FileViewer name={viewing.name} url={viewing.url} preview={viewing.preview} onDownload={() => saveStoredFile(viewing)} onClose={closeViewer} />
+      {viewing && (
+        <FileViewer name={viewing.name} file={viewing.file} error={viewing.error}
+          onDownload={() => viewing.file && saveStoredFile(viewing.file)} onClose={closeViewer} />
       )}
     </section>
   )

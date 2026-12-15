@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Download, X } from 'lucide-react'
 import { useEscape } from './hooks'
+import { PdfPages } from './PdfPages'
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'accent' | 'none'
 
@@ -45,5 +46,27 @@ export function Drawer({ open, title, icon, onClose, children, footer, wide }: D
         {footer && <div className="drawer-foot">{footer}</div>}
       </aside>
     </>
+  )
+}
+
+/* ---------- In-app file viewer (PDF / image) ---------- */
+
+export function FileViewer({ name, url, preview, onDownload, onClose }: {
+  name: string; url: string; preview: 'pdf' | 'text' | 'image'; onDownload: () => void; onClose: () => void
+}) {
+  useEscape(true, onClose)
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="file-viewer" role="dialog" aria-modal="true" aria-label={name} onClick={(e) => e.stopPropagation()}>
+        <div className="file-viewer-head">
+          <span className="file-viewer-name" title={name}>{name}</span>
+          <button className="btn" onClick={onDownload}><Download /> Download</button>
+          <button className="close-btn" onClick={onClose} aria-label="Close"><X /></button>
+        </div>
+        <div className="file-viewer-body">
+          {preview === 'image' ? <img src={url} alt={name} /> : preview === 'pdf' ? <PdfPages url={url} /> : <iframe src={url} title={name} />}
+        </div>
+      </div>
+    </div>
   )
 }

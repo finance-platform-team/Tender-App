@@ -5,9 +5,10 @@ import { ArrowRight, FilePlus, FileStack, FolderPlus, Hospital, Plus, Save, Uplo
 import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
-import type { Project } from '../data/types'
+import type { Project, SourceFile } from '../data/types'
+import { fetchStoredFile, revokeStoredFile, saveStoredFile, type StoredFile } from '../data/files'
 import type { PageId } from '../screens'
-import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
+import { Drawer, EmptyState, FileViewer, StatusPill, type Tone } from '../components/ui'
 import { ChoiceSelect as Select, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
@@ -258,7 +259,26 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
   const { tree, treeLoading, setTree } = useProjects()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
+  const [opening, setOpening] = useState<string>()
+  const [viewing, setViewing] = useState<StoredFile>()
   const [err, setErr] = useState<string>()
+
+  const closeViewer = () => setViewing((v) => { if (v) revokeStoredFile(v); return undefined })
+
+  /** PDFs and images open in the in-app viewer; other files (DWG, Excel…) download. */
+  const open = async (s: SourceFile) => {
+    setErr(undefined)
+    setOpening(s.id)
+    try {
+      const f = await fetchStoredFile('tnd_sourcefiles', s.id, 'tnd_file', s.name)
+      if (f.preview) setViewing(f)
+      else { saveStoredFile(f); setTimeout(() => revokeStoredFile(f), 1000) }
+    } catch (ex) {
+      setErr((ex as Error).message)
+    } finally {
+      setOpening(undefined)
+    }
+  }
 
   const upload = async (file?: File) => {
     if (!file) return
@@ -304,7 +324,11 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
             <tbody>
               {tree.sourceFiles.map((s) => (
                 <tr key={s.id}>
-                  <td className="cell-name">{s.name}</td>
+                  <td className="cell-name">
+                    <button type="button" className="link-btn" onClick={() => void open(s)} disabled={opening === s.id} title="Open file">
+                      {opening === s.id ? 'Opening…' : s.name}
+                    </button>
+                  </td>
                   <td>
                     {s.designRevision || '—'}
                     {project.designRevision && s.designRevision === project.designRevision && <> <StatusPill tone="ok">Current</StatusPill></>}
@@ -315,6 +339,9 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
             </tbody>
           </table>
         </div>
+      )}
+      {viewing?.preview && (
+        <FileViewer name={viewing.name} url={viewing.url} preview={viewing.preview} onDownload={() => saveStoredFile(viewing)} onClose={closeViewer} />
       )}
     </section>
   )

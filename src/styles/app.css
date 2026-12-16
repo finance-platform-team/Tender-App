@@ -617,6 +617,10 @@ table.data.removed td { color: var(--muted); padding: 8px 12px; }
 
 /* Price Master: one row per equipment */
 .pm-filters .table-search { margin-left: 0; width: min(340px, 100%); }
+.kpi-filter { cursor: pointer; width: 100%; }
+.kpi-filter:hover { border-color: var(--hover-border); transform: translateY(-1px); }
+.kpi-filter:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.kpi-filter.active { border-color: var(--primary); background: var(--hover-bg); }
 .pm-select { width: auto; min-height: 34px; max-width: 100%; }
 .pm-table td { vertical-align: top; }
 .pm-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }

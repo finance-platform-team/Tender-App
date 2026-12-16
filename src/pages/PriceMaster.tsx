@@ -25,7 +25,7 @@ const DAY = 24 * 60 * 60 * 1000
 /** "Current" = an approved price dated within the past 3 months. */
 const FRESH_DAYS = 90
 type Freshness = 'current' | 'old' | 'none'
-type StatusFilter = 'all' | Freshness | 'pending'
+type StatusFilter = 'all' | Freshness | 'pending' | 'priced'
 type Scope = 'all' | 'project'
 
 /** One row per governed reference equipment, built from all its price records. */
@@ -57,6 +57,9 @@ function buildEquipmentRows(refs: Reference[], prices: PriceRecord[], deptName: 
     }
   }).sort((a, b) => a.dept.localeCompare(b.dept) || a.ref.name.localeCompare(b.ref.name))
 }
+
+const matches = (r: EquipmentRow, f: StatusFilter) =>
+  f === 'all' ? true : f === 'pending' ? r.pending.length > 0 : f === 'priced' ? !!r.latest : r.freshness === f
 
 const FRESH_PILL: Record<Freshness, { tone: Tone; text: string }> = {
   current: { tone: 'ok', text: 'Current' },
@@ -96,7 +99,7 @@ export function PriceMaster() {
 
   const needle = q.trim().toLowerCase()
   const rows = scoped
-    .filter((r) => statusFilter === 'all' || (statusFilter === 'pending' ? r.pending.length > 0 : r.freshness === statusFilter))
+    .filter((r) => matches(r, statusFilter))
     .filter((r) => !needle || [r.ref.name, r.ref.refCode, r.dept, r.ref.brand, r.ref.model, ...r.records.flatMap((p) => [p.supplier, p.sourceReference, p.brand, p.model])]
       .some((s) => s.toLowerCase().includes(needle)))
 
@@ -104,7 +107,9 @@ export function PriceMaster() {
   const coverage = scoped.length ? Math.round((priced / scoped.length) * 100) : 0
   const current = scoped.filter((r) => r.freshness === 'current').length
   const pendingCount = scoped.reduce((s, r) => s + r.pending.length, 0)
-  const count = (f: StatusFilter) => (f === 'all' ? scoped.length : f === 'pending' ? scoped.filter((r) => r.pending.length).length : scoped.filter((r) => r.freshness === f).length)
+  const count = (f: StatusFilter) => scoped.filter((r) => matches(r, f)).length
+  // Cards act as filters; clicking the active card clears it.
+  const pick = (f: StatusFilter) => setStatusFilter((cur) => (cur === f ? 'all' : f))
 
   const open = (p: 'add' | 'import', refId?: string) => { setFixedRef(refId); setPanel(p); setPanelKey((k) => k + 1) }
   const history = allRows?.find((r) => r.ref.id === historyRef)
@@ -136,11 +141,14 @@ export function PriceMaster() {
 
       <div className="kpis">
         <PmKpi icon={<Boxes />} tone="accent" label={scope === 'project' ? 'Project Equipment' : 'Reference Equipment'} value={String(scoped.length)}
-          sub={scope === 'project' ? `Governed items used in ${project?.name ?? 'this project'}` : 'Governed equipment with a reference'} />
+          sub={scope === 'project' ? `Governed items used in ${project?.name ?? 'this project'}` : 'Governed equipment with a reference'}
+          active={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
         <PmKpi icon={<ShieldCheck />} tone={coverage >= 80 ? 'ok' : coverage >= 40 ? 'warn' : 'bad'} label="Approved Price Coverage" value={`${coverage}%`}
-          sub={`${priced} of ${scoped.length} have an approved price`} />
-        <PmKpi icon={<Clock />} tone="info" label="Current Prices" value={String(current)} sub="Latest approved price dated within 3 months" />
-        <PmKpi icon={<Hourglass />} tone={pendingCount ? 'warn' : 'ok'} label="Pending Price Evidence" value={String(pendingCount)} sub="Records awaiting approval" />
+          sub={`${priced} of ${scoped.length} have an approved price`} active={statusFilter === 'priced'} onClick={() => pick('priced')} />
+        <PmKpi icon={<Clock />} tone="info" label="Current Prices" value={String(current)} sub="Latest approved price dated within 3 months"
+          active={statusFilter === 'current'} onClick={() => pick('current')} />
+        <PmKpi icon={<Hourglass />} tone={pendingCount ? 'warn' : 'ok'} label="Pending Price Evidence" value={String(pendingCount)} sub="Records awaiting approval"
+          active={statusFilter === 'pending'} onClick={() => pick('pending')} />
       </div>
 
       <section className="table-card">
@@ -151,6 +159,7 @@ export function PriceMaster() {
           </label>
           <select className="input pm-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} aria-label="Price status">
             <option value="all">All statuses ({count('all')})</option>
+            <option value="priced">Has approved price ({count('priced')})</option>
             <option value="current">Current ({count('current')})</option>
             <option value="old">Older than 3 months ({count('old')})</option>
             <option value="none">No approved price ({count('none')})</option>
@@ -251,13 +260,17 @@ export function PriceMaster() {
   )
 }
 
-function PmKpi({ icon, tone, label: title, value, sub }: { icon: ReactNode; tone: 'accent' | 'info' | 'ok' | 'warn' | 'bad'; label: string; value: string; sub: string }) {
+/** A KPI card that filters the table when clicked. */
+function PmKpi({ icon, tone, label: title, value, sub, active, onClick }: {
+  icon: ReactNode; tone: 'accent' | 'info' | 'ok' | 'warn' | 'bad'; label: string; value: string; sub: string; active: boolean; onClick: () => void
+}) {
   return (
-    <div className={`kpi${tone === 'accent' ? '' : ` ${tone}`}`}>
+    <button type="button" className={`kpi kpi-filter${tone === 'accent' ? '' : ` ${tone}`}${active ? ' active' : ''}`} onClick={onClick} aria-pressed={active}
+      title={active ? 'Showing these equipment' : 'Show these equipment'}>
       <div className="kpi-top"><span className={`kpi-icon tint-${tone}`}>{icon}</span><span className="kpi-label">{title}</span></div>
       <div className="kpi-value nowrap">{value}</div>
       <div className="kpi-ctx">{sub}</div>
-    </div>
+    </button>
   )
 }
 

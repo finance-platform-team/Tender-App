@@ -282,12 +282,74 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .chain-step:not(.done) .chain-bar > span { background: linear-gradient(90deg, var(--warn), color-mix(in srgb, var(--warn) 60%, #fff)); }
 .chain-step > div { flex: 1; min-width: 0; }
 
+/* ---------- Page header: a glowing accent bar before every title ---------- */
+.page-head .page-title { display: flex; align-items: center; gap: 12px; }
+.page-head .page-title::before {
+  content: ""; width: 5px; height: 26px; border-radius: 6px; flex-shrink: 0;
+  background: var(--grad-primary); box-shadow: var(--glow);
+}
+
+/* ---------- Budget read-outs ---------- */
+.viz-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 14px; }
+.viz-card { overflow: visible; padding: 18px 20px 20px; }
+.viz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.viz-head .section-title { margin: 0; }
+.viz-bars { display: flex; flex-direction: column; gap: 6px; }
+.viz-row {
+  position: relative; display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 6px 8px; margin: 0 -8px; border-radius: 10px; outline: none; transition: background .15s;
+}
+.viz-row:hover, .viz-row:focus-visible { background: var(--row-hover); }
+.viz-row:focus-visible { box-shadow: var(--ring); }
+.viz-label { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viz-track { height: 10px; border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
+.viz-bar { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--grad-primary); transform-origin: left; animation: grow .9s var(--ease-out) both; }
+.viz-row:hover .viz-bar { filter: brightness(1.12); }
+@keyframes grow { from { transform: scaleX(0); } }
+.viz-value { font-family: var(--font-head); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.viz-tip {
+  position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translate(-50%, 4px); z-index: 20; pointer-events: none;
+  display: flex; flex-direction: column; gap: 2px; min-width: 180px; padding: 10px 12px; border-radius: 10px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-3); font-size: 12px; color: var(--muted);
+  opacity: 0; transition: opacity .15s, transform .15s var(--ease-out);
+}
+.viz-tip b { color: var(--ink); font-family: var(--font-head); font-size: 13px; }
+.viz-tip span:first-of-type { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.viz-row:hover .viz-tip, .viz-row:focus-visible .viz-tip { opacity: 1; transform: translate(-50%, 0); }
+
+.viz-cover { display: flex; flex-direction: column; gap: 14px; }
+.viz-big { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-family: var(--font-head); font-weight: 700; font-size: 44px; letter-spacing: -.04em; line-height: 1; }
+.viz-big small { font-size: 22px; opacity: .7; }
+.viz-big .cell-sub { font-family: var(--font-body); font-weight: 400; letter-spacing: 0; font-size: 12.5px; flex-basis: 100%; margin-top: 4px; }
+.viz-split { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.viz-split .seg { display: block; height: 100%; animation: grow .9s var(--ease-out) both; transform-origin: left; }
+.viz-split .seg.ok { background: var(--ok); }
+.viz-split .seg.bad { background: var(--bad); }
+.viz-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.viz-legend li { display: flex; align-items: center; gap: 8px; }
+.viz-legend svg { width: 16px; height: 16px; flex-shrink: 0; }
+.viz-legend .ok-ic { color: var(--ok); } .viz-legend .bad-ic { color: var(--bad); }
+.viz-legend b { font-family: var(--font-head); font-variant-numeric: tabular-nums; }
+
+/* ---------- Offers ranking ---------- */
+.score-cell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 90px; }
+.score-bar { width: 90px; height: 5px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.score-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--grad-primary); animation: grow .9s var(--ease-out) both; transform-origin: left; }
+.rank-badge {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-family: var(--font-head); font-weight: 700; font-size: 12.5px;
+  background: var(--accent-bg); color: var(--accent);
+}
+.rank-badge.gold { background: linear-gradient(135deg, #fde68a, #f59e0b); color: #5b3a00; box-shadow: 0 4px 14px rgba(245,158,11,.35); }
+.rank-badge svg { width: 14px; height: 14px; }
+.rank-first td { background: color-mix(in srgb, #f59e0b 7%, transparent); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) {
   .hero { grid-template-columns: minmax(0, 1fr) auto; }
   .hero-budget { grid-column: 1 / -1; padding-left: 0; border-left: 0; border-top: 1px solid var(--hero-line); padding-top: 18px; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
 }
 @media (max-width: 900px) {
+  .viz-grid { grid-template-columns: 1fr; }
   .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
@@ -310,4 +372,5 @@ table.data.static tbody tr:hover { box-shadow: none; }
   .page > *, .empty-icon, .hero-eyebrow .live { animation: none !important; }
   .count-up { transition: none !important; }
   .ring-bar, .cycle-bar > span, .chain-bar > span { transition: none !important; }
+  .viz-bar, .viz-split .seg, .score-bar > span { animation: none !important; }
 }

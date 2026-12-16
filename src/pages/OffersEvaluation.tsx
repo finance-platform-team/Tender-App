@@ -183,12 +183,23 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
                   <tbody>
                     {g.rows.map((r) => (
                       <tr key={r.offer.id} className={r.rank === 1 ? 'rank-first' : ''}>
-                        <td className="r"><b>{r.rank ?? '—'}</b></td>
+                        <td className="r">
+                          {r.rank != null
+                            ? <span className={`rank-badge${r.rank === 1 ? ' gold' : ''}`} aria-label={`Rank ${r.rank}`}>{r.rank === 1 ? <Trophy /> : r.rank}</span>
+                            : <span className="cell-sub">—</span>}
+                        </td>
                         <td className="cell-name">{r.offer.reference}</td>
                         <td>{r.offer.supplier}</td>
                         <td className="r nowrap">{r.offer.unitPrice != null ? money(r.offer.unitPrice, r.offer.currency) : '—'}</td>
                         <td className="r">{r.evaluation?.gateScore != null ? r.evaluation.gateScore.toFixed(2) : '—'}</td>
-                        <td className="r">{r.evaluation?.overallScore != null ? r.evaluation.overallScore.toFixed(1) : '—'}</td>
+                        <td className="r">
+                          {r.evaluation?.overallScore != null ? (
+                            <span className="score-cell">
+                              <b>{r.evaluation.overallScore.toFixed(1)}</b>
+                              <span className="score-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, r.evaluation.overallScore)}%` }} /></span>
+                            </span>
+                          ) : '—'}
+                        </td>
                         <td>{r.evaluation ? <StatusPill tone={decisionTone(r.evaluation.decision)}>{label(Decision, r.evaluation.decision)}</StatusPill> : '—'}</td>
                         <td>{r.recommendation}</td>
                       </tr>

@@ -1,6 +1,6 @@
 // Budget: FR-10 (#81274) View and Export Budget Estimate.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CircleAlert, Calculator, Download, Hospital, Lock, Plus, Search, TrendingUp, Wallet } from 'lucide-react'
+import { CircleAlert, CircleCheck, Calculator, Download, Hospital, Lock, Plus, Search, TrendingUp, Wallet } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { Currency, PRICE_STATUS } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
@@ -104,6 +104,8 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
         <Kpi icon={<CircleAlert />} tone={budget?.exceptions ? 'bad' : 'ok'} label="Exceptions" value={String(budget?.exceptions ?? 0)} sub="Excluded from the total" />
       </div>
 
+      {budget && !treeLoading && budget.lines.length > 0 && <BudgetCharts lines={budget.lines} cur={cur} priced={budget.priced} exceptions={budget.exceptions} />}
+
       <section className="table-card">
         <div className="card-head">
           <div className="segmented" role="tablist">
@@ -169,6 +171,77 @@ function Row({ l, cur }: { l: BudgetLine; cur?: number }) {
       <td className="cell-sub price-src">{l.priceSource || '—'}</td>
       <td><StatusPill tone={priced ? 'ok' : 'bad'}>{l.status}</StatusPill></td>
     </tr>
+  )
+}
+
+/**
+ * Two read-outs above the table (which stays the full data view):
+ * required total by department (one series, single hue, sorted bars) and price coverage (part-to-whole, status colors + labels).
+ */
+function BudgetCharts({ lines, cur, priced, exceptions }: { lines: BudgetLine[]; cur?: number; priced: number; exceptions: number }) {
+  const depts = useMemo(() => {
+    const m = new Map<string, { total: number; lines: number }>()
+    for (const l of lines) {
+      if (l.status !== 'Priced') continue
+      const name = l.department.split(' · ')[0]
+      const d = m.get(name) ?? { total: 0, lines: 0 }
+      d.total += l.requiredTotal ?? 0
+      d.lines += 1
+      m.set(name, d)
+    }
+    return [...m.entries()].map(([name, d]) => ({ name, ...d })).sort((a, b) => b.total - a.total)
+  }, [lines])
+  const max = Math.max(1, ...depts.map((d) => d.total))
+  const sum = depts.reduce((s, d) => s + d.total, 0)
+  const all = priced + exceptions
+  const pct = all ? Math.round((priced / all) * 100) : 0
+
+  return (
+    <div className="viz-grid">
+      <section className="table-card viz-card" aria-labelledby="viz-dept">
+        <div className="viz-head">
+          <h2 id="viz-dept" className="section-title">Required total by department</h2>
+          <span className="cell-sub">Priced lines only · {depts.length} department{depts.length === 1 ? '' : 's'}</span>
+        </div>
+        {depts.length === 0 ? <div className="dropdown-empty">No priced lines yet.</div> : (
+          <div className="viz-bars" role="list">
+            {depts.map((d) => {
+              const share = sum ? Math.round((d.total / sum) * 100) : 0
+              return (
+                <div key={d.name} className="viz-row" role="listitem" tabIndex={0} aria-label={`${d.name}: ${fmt(d.total, cur)}, ${share}% of the total, ${d.lines} priced lines`}>
+                  <span className="viz-label" title={d.name}>{d.name}</span>
+                  <span className="viz-track"><span className="viz-bar" style={{ width: `${Math.max(1.5, (d.total / max) * 100)}%` }} /></span>
+                  <span className="viz-value">{fmt(d.total, cur)}</span>
+                  <span className="viz-tip" role="tooltip">
+                    <b>{d.name}</b>
+                    <span>{fmt(d.total, cur)}</span>
+                    <span>{share}% of total · {d.lines} priced line{d.lines === 1 ? '' : 's'}</span>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="table-card viz-card" aria-labelledby="viz-cov">
+        <div className="viz-head">
+          <h2 id="viz-cov" className="section-title">Price coverage</h2>
+          <span className="cell-sub">{all} equipment line{all === 1 ? '' : 's'}</span>
+        </div>
+        <div className="viz-cover">
+          <div className="viz-big"><span className="count-up">{pct}</span><small>%</small><span className="cell-sub">of lines have an approved price</span></div>
+          <div className="viz-split" role="img" aria-label={`${priced} priced, ${exceptions} missing an approved price`}>
+            {priced > 0 && <span className="seg ok" style={{ flex: priced }} />}
+            {exceptions > 0 && <span className="seg bad" style={{ flex: exceptions }} />}
+          </div>
+          <ul className="viz-legend">
+            <li><CircleCheck className="ok-ic" /> <b>{priced}</b> Priced <span className="cell-sub">in the total</span></li>
+            <li><CircleAlert className="bad-ic" /> <b>{exceptions}</b> Missing price <span className="cell-sub">excluded</span></li>
+          </ul>
+        </div>
+      </section>
+    </div>
   )
 }
 

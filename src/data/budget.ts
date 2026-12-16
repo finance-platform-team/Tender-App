@@ -25,6 +25,8 @@ export interface BudgetLine {
 
 export interface Budget {
   currency?: number
+  /** Set when the project is out of Draft: only prices approved up to this moment are used. */
+  priceLockDate?: string
   lines: BudgetLine[]
   requiredTotal: number
   standardTotal: number
@@ -50,7 +52,7 @@ export function buildBudget(project: Project, tree: ProjectTree, prices: PriceRe
     if (l.isRemoved) continue
     const room = roomById.get(l.roomId)
     const dept = room ? deptById.get(room.projectDepartmentId) : undefined
-    const price = latestApproved(prices, l.refId)
+    const price = latestApproved(prices, l.refId, project.priceLockDate)
     const line: BudgetLine = {
       id: l.id,
       department: dept ? `${dept.departmentName}${dept.floor ? ` · ${dept.floor}` : ''}` : '—',
@@ -89,6 +91,7 @@ export function buildBudget(project: Project, tree: ProjectTree, prices: PriceRe
   const priced = lines.filter((l) => l.status === 'Priced')
   return {
     currency,
+    priceLockDate: project.priceLockDate,
     lines,
     requiredTotal: round2(priced.reduce((s, l) => s + (l.requiredTotal ?? 0), 0)),
     standardTotal: round2(priced.reduce((s, l) => s + (l.standardTotal ?? 0), 0)),

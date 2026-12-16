@@ -40,6 +40,7 @@ export interface Tnd_pricemastersBase {
   statecode: Tnd_pricemastersstatecode;
   statuscode?: Tnd_pricemastersstatuscode;
   timezoneruleversionnumber?: number;
+  tnd_approvedon?: string;
   tnd_brand?: string;
   tnd_currency: Tnd_pricemasterstnd_currency;
   tnd_customscost?: number;

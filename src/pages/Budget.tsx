@@ -1,6 +1,6 @@
 // Budget: FR-10 (#81274) View and Export Budget Estimate.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CircleAlert, Calculator, Download, Hospital, Plus, Search, TrendingUp, Wallet } from 'lucide-react'
+import { CircleAlert, Calculator, Download, Hospital, Lock, Plus, Search, TrendingUp, Wallet } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { Currency, PRICE_STATUS } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
@@ -67,7 +67,8 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
         l.department, l.room, l.equipment, l.refCode || 'Manual', l.manual ? null : l.standardizedQty, l.requiredQty,
         money(l.unitCost), money(l.requiredTotal), money(l.costVariance), l.priceSource, l.status,
       ]),
-      footer: [['Total (priced lines)', null, null, null, null, null, null, budget.requiredTotal, budget.costVariance, null, `${budget.exceptions} exception(s) excluded`]],
+      footer: [['Total (priced lines)', null, null, null, null, null, null, budget.requiredTotal, budget.costVariance,
+        budget.priceLockDate ? `Prices frozen on ${budget.priceLockDate.slice(0, 16).replace('T', ' ')} UTC` : null, `${budget.exceptions} exception(s) excluded`]],
     }])
     downloadBlob(blob, `${project.name}_Budget_Estimate.xlsx`) // AC-04
   }
@@ -77,7 +78,7 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Budget</h1>
-          <p className="page-sub">{project.name} · Required Qty × latest approved Landed Unit Cost{cur != null ? ` · ${Currency[cur]}` : ''}</p>
+          <p className="page-sub">{project.name} · Required Qty × {project.priceLockDate ? 'approved Landed Unit Cost as frozen' : 'latest approved Landed Unit Cost'}{cur != null ? ` · ${Currency[cur]}` : ''}</p>
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={exportBudget} disabled={!budget?.lines.length}><Download /> Export Budget</button>
@@ -85,6 +86,16 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
       </div>
 
       {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
+
+      {project.priceLockDate && (
+        <div className="field-hint" role="status" style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Lock size={14} />
+          <span>
+            Prices frozen on <b>{new Date(project.priceLockDate).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b>, when the project left Draft.
+            Prices approved in Price Master after that do not change this budget. Set the project back to Draft to use the latest prices.
+          </span>
+        </div>
+      )}
 
       <div className="kpis">
         <Kpi icon={<Wallet />} tone="accent" label="Required Total" value={fmt(budget?.requiredTotal, cur)} sub={`${budget?.priced ?? 0} priced lines`} />

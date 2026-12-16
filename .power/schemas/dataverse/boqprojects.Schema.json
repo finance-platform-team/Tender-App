@@ -473,6 +473,13 @@
           "required": true,
           "maxLength": 200
         },
+        "tnd_pricelockdate": {
+          "type": "string",
+          "title": "Price Lock Date",
+          "x-ms-dataverse-attribute": "tnd_pricelockdate",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "tnd_PriceLockDate"
+        },
         "tnd_projectcode": {
           "type": "string",
           "title": "Project Code",

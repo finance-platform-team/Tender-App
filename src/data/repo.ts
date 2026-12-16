@@ -56,6 +56,7 @@ export function toProject(x: Tnd_boqprojects): Project {
     designRevision: str(r, 'tnd_designrevision'),
     approvalStatus: toChoice(r.tnd_approvalstatus),
     sourceBaselineId: lookup(r, 'tnd_sourcebaselineproject'),
+    priceLockDate: str(r, 'tnd_pricelockdate') || undefined,
   }
 }
 

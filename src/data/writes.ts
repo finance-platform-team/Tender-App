@@ -153,15 +153,28 @@ export interface ProjectSetupInput {
   approvalStatus?: number
 }
 
+/**
+ * The project's Price Lock Date after a status change: leaving Draft freezes Budget prices at that moment
+ * (kept if already frozen); going back to Draft unfreezes them. Undefined means "leave as is".
+ */
+export function nextPriceLock(current: { priceLockDate?: string }, nextStatus: number | undefined, now = new Date()): string | null | undefined {
+  const isDraft = nextStatus === APPROVAL.Draft || nextStatus == null
+  if (isDraft) return current.priceLockDate ? null : undefined
+  return current.priceLockDate ? undefined : now.toISOString()
+}
+
 /** FR-03 AC-01: saves the approved project setup. Project Code is a system auto-number and is never written. */
-export async function saveProjectSetup(id: string, s: ProjectSetupInput): Promise<void> {
+export async function saveProjectSetup(id: string, s: ProjectSetupInput, current: { priceLockDate?: string }): Promise<{ priceLockDate?: string }> {
   const rec: Record<string, unknown> = {
     tnd_hospital: s.hospital.trim(),
     tnd_designrevision: s.designRevision.trim(),
     tnd_country: s.country ?? null,
     tnd_approvalstatus: s.approvalStatus ?? null,
   }
+  const lock = nextPriceLock(current, s.approvalStatus)
+  if (lock !== undefined) rec.tnd_pricelockdate = lock
   unwrap(await Tnd_boqprojectsService.update(id, rec as Parameters<typeof Tnd_boqprojectsService.update>[1]), 'Save project setup')
+  return { priceLockDate: lock === undefined ? current.priceLockDate : lock ?? undefined }
 }
 
 export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024 // tnd_file MaxSizeInKB = 10240

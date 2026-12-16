@@ -277,7 +277,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
                     </thead>
                     <tbody>
                       {active.map((l) => (
-                        <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }}
+                        <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId, project.priceLockDate)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }}
                           picked={pickedIds.has(l.id)} onPick={(on) => togglePick([l.id], on)} pickDisabled={clearing} />
                       ))}
                     </tbody>

@@ -64,6 +64,7 @@ export interface Tnd_boqprojectsBase {
   tnd_designrevision?: string;
   tnd_hospital?: string;
   tnd_name: string;
+  tnd_pricelockdate?: string;
   tnd_projectcode?: string;
   tnd_projecttype?: Tnd_boqprojectstnd_projecttype;
   "tnd_SourceBaselineProject@odata.bind"?: string;

@@ -288,6 +288,13 @@
           "x-ms-dataverse-type": "IntegerType",
           "x-ms-schema-name": "TimeZoneRuleVersionNumber"
         },
+        "tnd_approvedon": {
+          "type": "string",
+          "title": "Approved On",
+          "x-ms-dataverse-attribute": "tnd_approvedon",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "tnd_ApprovedOn"
+        },
         "tnd_attachment": {
           "type": "string",
           "title": "Attachment",

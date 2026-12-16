@@ -50,16 +50,16 @@ export function Dashboard({ onNavigate }: Props) {
         const dept = room ? deptById.get(room.projectDepartmentId) : undefined
         const reasons = [
           ...(!l.refId ? ['No governed reference'] : []),
-          ...(prices && !latestApproved(prices, l.refId) ? ['No approved price'] : []),
+          ...(prices && !latestApproved(prices, l.refId, project?.priceLockDate) ? ['No approved price'] : []),
         ]
         return { line: l, room: room?.roomMark ?? '—', department: dept?.departmentName ?? '—', reasons }
       })
       .filter((u) => u.reasons.length)
     const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
     const linked = active.filter((l) => l.refId).length
-    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId)).length : 0
+    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId, project?.priceLockDate)).length : 0
     return { active, unresolved, beds, linked, priced }
-  }, [tree, prices])
+  }, [tree, prices, project?.priceLockDate])
   const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])
 
   if (!project) {

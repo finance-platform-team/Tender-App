@@ -205,13 +205,15 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         country: f.country ? Number(f.country) : undefined,
         approvalStatus: f.approval ? Number(f.approval) : undefined,
       }
-      await saveProjectSetup(project.id, input)
+      const { priceLockDate } = await saveProjectSetup(project.id, input, project)
       setProjects((list) => list.map((p) => (p.id === project.id ? {
         ...p, hospital: input.hospital.trim(), designRevision: input.designRevision.trim(),
-        country: input.country, approvalStatus: input.approvalStatus,
+        country: input.country, approvalStatus: input.approvalStatus, priceLockDate,
       } : p)))
       setSaved(true)
-      toast('Project setup saved')
+      toast(priceLockDate && !project.priceLockDate ? 'Project setup saved · Budget prices are now frozen'
+        : !priceLockDate && project.priceLockDate ? 'Project setup saved · back to Draft, Budget prices follow Price Master again'
+          : 'Project setup saved')
     } catch (ex) {
       setErr((ex as Error).message)
     } finally {

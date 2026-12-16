@@ -64,8 +64,8 @@ export function PriceMaster() {
   const onApprove = async (p: PriceRecord) => {
     setApproving(p.id)
     try {
-      await approvePrice(p.id)
-      setPrices((list) => (list ?? []).map((x) => (x.id === p.id ? { ...x, status: PRICE_STATUS.Approved } : x)))
+      const approvedOn = await approvePrice(p.id)
+      setPrices((list) => (list ?? []).map((x) => (x.id === p.id ? { ...x, status: PRICE_STATUS.Approved, approvedOn } : x)))
       toast('Price approved')
     } catch (e) { toast(errText(e)) } finally { setApproving(undefined) }
   }

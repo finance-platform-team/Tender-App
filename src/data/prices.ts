@@ -32,6 +32,9 @@ export interface PriceRecord {
   /** Rate to multiply by to reach a project's budget currency (SRS 6.4); 0 when not recorded. */
   fxRate: number
   attachmentName: string
+  /** When the record became Approved (ISO). Older records have none; their creation time stands in. */
+  approvedOn?: string
+  createdOn?: string
 }
 
 function toPrice(r: Row): PriceRecord {
@@ -55,6 +58,8 @@ function toPrice(r: Row): PriceRecord {
     status: toChoice(r.tnd_status),
     fxRate: num(r, 'tnd_fxratetobudgetcurrency'),
     attachmentName: str(r, 'tnd_attachment_name'),
+    approvedOn: str(r, 'tnd_approvedon') || undefined,
+    createdOn: str(r, 'createdon') || undefined,
   }
 }
 
@@ -63,12 +68,26 @@ export async function listPrices(): Promise<PriceRecord[]> {
   return rows.map((x) => toPrice(x as unknown as Row))
 }
 
-/** SRS 6.4: the most recent Price Date among Approved records for a reference wins. */
-export function latestApproved(prices: PriceRecord[], refId: string | undefined): PriceRecord | undefined {
+/** When a price became usable by Budget: its Approved On, else (older records) when it was created. */
+export const approvedAt = (p: Pick<PriceRecord, 'approvedOn' | 'createdOn'>) => p.approvedOn || p.createdOn || ''
+
+/** True when the price was approved at or before the lock, so a frozen Budget may use it. */
+export const withinLock = (p: Pick<PriceRecord, 'approvedOn' | 'createdOn'>, lockDate?: string) => {
+  if (!lockDate) return true
+  const at = Date.parse(approvedAt(p))
+  return Number.isFinite(at) && at <= Date.parse(lockDate)
+}
+
+/**
+ * SRS 6.4: the most recent Price Date among Approved records for a reference wins.
+ * With a lockDate (project out of Draft), prices approved after it are ignored, so Price Master changes
+ * no longer move that project's Budget.
+ */
+export function latestApproved(prices: PriceRecord[], refId: string | undefined, lockDate?: string): PriceRecord | undefined {
   if (!refId) return undefined
   let best: PriceRecord | undefined
   for (const p of prices) {
-    if (p.refId !== refId || p.status !== PRICE_STATUS.Approved) continue
+    if (p.refId !== refId || p.status !== PRICE_STATUS.Approved || !withinLock(p, lockDate)) continue
     if (!best || p.priceDate > best.priceDate) best = p
   }
   return best
@@ -140,6 +159,7 @@ function body(i: PriceInput): Row {
     tnd_shippingcost: i.shipping, tnd_customscost: i.customs, tnd_installationcost: i.installation, tnd_vatcost: i.vat,
     tnd_landedunitcost: landedCost(i), tnd_status: i.status,
   }
+  if (i.status === PRICE_STATUS.Approved) rec.tnd_approvedon = new Date().toISOString()
   if (i.fxRate) { rec.tnd_fxratetobudgetcurrency = i.fxRate; rec.tnd_fxratedate = i.priceDate }
   if (i.relatedOfferId) rec['tnd_RelatedOffer@odata.bind'] = bind('tnd_offers', i.relatedOfferId)
   return rec
@@ -147,7 +167,8 @@ function body(i: PriceInput): Row {
 
 export async function createPrice(i: PriceInput, attachment?: File): Promise<PriceRecord> {
   if (attachment && attachment.size > MAX_ATTACHMENT_BYTES) throw new Error('Attachment exceeds the 10 MB limit')
-  const created = unwrap(await Tnd_pricemastersService.create(asRec(body(i))), 'Save price record')
+  const rec = body(i)
+  const created = unwrap(await Tnd_pricemastersService.create(asRec(rec)), 'Save price record')
   const id = created.tnd_pricemasterid
   if (attachment) {
     const up = await Tnd_pricemastersService.upload(id, 'tnd_attachment', attachment, attachment.name)
@@ -162,10 +183,13 @@ export async function createPrice(i: PriceInput, attachment?: File): Promise<Pri
     priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
     shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status, fxRate: i.fxRate ?? 0,
     attachmentName: attachment?.name ?? '',
+    approvedOn: rec.tnd_approvedon as string | undefined, createdOn: new Date().toISOString(),
   }
 }
 
-/** Biomedical approval of a pending evidence row. */
-export async function approvePrice(id: string): Promise<void> {
-  unwrap(await Tnd_pricemastersService.update(id, asRec({ tnd_status: PRICE_STATUS.Approved })), 'Approve price')
+/** Biomedical approval of a pending evidence row. Returns the approval time (Approved On). */
+export async function approvePrice(id: string): Promise<string> {
+  const approvedOn = new Date().toISOString()
+  unwrap(await Tnd_pricemastersService.update(id, asRec({ tnd_status: PRICE_STATUS.Approved, tnd_approvedon: approvedOn })), 'Approve price')
+  return approvedOn
 }

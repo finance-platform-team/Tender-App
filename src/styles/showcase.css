@@ -343,6 +343,67 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .rank-badge svg { width: 14px; height: 14px; }
 .rank-first td { background: color-mix(in srgb, #f59e0b 7%, transparent); }
 
+/* ---------- Card headers: gradient icon chips ---------- */
+.card-head .kpi-icon.tint-accent, .readiness-head .kpi-icon.tint-accent {
+  background: var(--grad-primary); color: #fff; box-shadow: var(--glow), inset 0 1px 0 rgba(255,255,255,.2);
+}
+.card-head .section-title { font-size: 16.5px; }
+
+/* ---------- Workspace ---------- */
+.ws-tree { border-radius: var(--r-lg); }
+.ws-tree-head { padding: 14px 16px 8px; letter-spacing: .1em; }
+.ws-node.dept svg { color: var(--primary); }
+.ws-detail .table-card > .card-head { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, transparent), transparent); }
+.qty-input { border-radius: 9px; font-family: var(--font-head); font-weight: 600; }
+.variance.up, .variance.down { display: inline-block; }
+
+/* ---------- Design Intake: setup checklist ---------- */
+.setup-check { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.setup-meter { width: 140px; height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.setup-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--grad-primary); box-shadow: var(--glow); transition: width .8s var(--ease-out); }
+.setup-count { font-family: var(--font-head); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+.setup-chips { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.setup-chips li {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  border: 1px dashed var(--line); color: var(--muted); background: var(--card);
+}
+.setup-chips li svg { width: 14px; height: 14px; }
+.setup-chips li.done { border-style: solid; border-color: color-mix(in srgb, var(--ok) 35%, transparent); color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--card)); }
+
+/* ---------- Design Intake: file cards ---------- */
+.file-grid { list-style: none; margin: 0; padding: 16px 20px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.file-card {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); box-shadow: var(--shadow-1);
+  transition: transform .18s var(--ease-out), box-shadow .18s, border-color .18s;
+}
+.file-card:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-3); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.file-card:focus-visible { outline: none; box-shadow: var(--ring); }
+.file-card:disabled { cursor: progress; opacity: .7; }
+.file-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
+.file-icon svg { width: 20px; height: 20px; }
+.file-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.file-name { font-family: var(--font-head); font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Reports: type cards ---------- */
+.report-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.report-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; text-align: left; font: inherit; color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow-1); cursor: pointer;
+  transition: transform .18s var(--ease-out), box-shadow .18s, border-color .18s;
+}
+.report-card:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-3); }
+.report-card:focus-visible { outline: none; box-shadow: var(--ring); }
+.report-card:disabled { cursor: progress; opacity: .7; }
+.report-card.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary), var(--shadow-2); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+.report-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-bg); color: var(--accent); transition: all .2s; }
+.report-icon svg { width: 19px; height: 19px; }
+.report-card.on .report-icon { background: var(--grad-primary); color: #fff; box-shadow: var(--glow); }
+.report-title { font-family: var(--font-head); font-weight: 600; font-size: 14.5px; letter-spacing: -.01em; line-height: 1.3; }
+.report-live { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--accent); margin-top: 2px; }
+.report-live svg { width: 13px; height: 13px; }
+.report-controls { align-items: center; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) {
   .hero { grid-template-columns: minmax(0, 1fr) auto; }

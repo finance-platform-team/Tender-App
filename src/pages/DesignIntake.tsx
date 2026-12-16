@@ -1,7 +1,9 @@
 // FR-01 / #84133 — Create New BOQ Planning Project
 // FR-03 / #81267 — Register Project Setup and Approved Source in Design Intake
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, FilePlus, FileStack, FolderPlus, Hospital, Plus, Save, Upload } from 'lucide-react'
+import {
+  ArrowRight, CircleCheck, CircleDashed, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload,
+} from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
@@ -234,6 +236,12 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         </div>
         <StatusPill tone={approvalTone(project.approvalStatus)}>{label(ApprovalStatus, project.approvalStatus) || 'No approval status'}</StatusPill>
       </div>
+      <SetupChecklist steps={[
+        { label: 'Hospital', done: !!project.hospital },
+        { label: 'Country', done: project.country != null },
+        { label: 'Design revision', done: !!project.designRevision },
+        { label: 'Approved for BOQ planning', done: project.approvalStatus === APPROVAL.Approved },
+      ]} />
       <form className="form-grid card-body" onSubmit={save} noValidate>
         <div className="form-row three">
           <Field label="Project Code" hint="Assigned automatically"><input className="input" value={project.code || 'Assigned on save'} readOnly aria-readonly="true" tabIndex={-1} /></Field>
@@ -254,6 +262,37 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
       </form>
     </section>
   )
+}
+
+/** Saved-setup progress: one chip per item and a bar, so what is still missing is obvious. */
+function SetupChecklist({ steps }: { steps: { label: string; done: boolean }[] }) {
+  const done = steps.filter((s) => s.done).length
+  return (
+    <div className="setup-check">
+      <div className="setup-meter" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Project setup completeness">
+        <span style={{ width: `${(done / steps.length) * 100}%` }} />
+      </div>
+      <span className="setup-count">{done} of {steps.length} complete</span>
+      <ul className="setup-chips">
+        {steps.map((s) => (
+          <li key={s.label} className={s.done ? 'done' : ''}>{s.done ? <CircleCheck /> : <CircleDashed />}{s.label}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const FILE_KIND: Record<string, { icon: ReactNode; tone: string; label: string }> = {
+  pdf: { icon: <FileText />, tone: 'bad', label: 'PDF' },
+  image: { icon: <FileImage />, tone: 'info', label: 'Image' },
+  sheet: { icon: <FileSpreadsheet />, tone: 'ok', label: 'Spreadsheet' },
+  cad: { icon: <PenTool />, tone: 'warn', label: 'Drawing' },
+  other: { icon: <FileIcon />, tone: 'accent', label: 'File' },
+}
+const fileKind = (name: string) => {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  return ext === 'pdf' ? 'pdf' : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext) ? 'image'
+    : ['xlsx', 'xls', 'csv'].includes(ext) ? 'sheet' : ['dwg', 'dxf', 'rvt', 'ifc'].includes(ext) ? 'cad' : 'other'
 }
 
 /* ---------- FR-03 AC-02: source files ---------- */
@@ -329,27 +368,25 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
           {!treeLoading && 'Upload the approved design or room schedule this BOQ is based on.'}
         </EmptyState>
       ) : (
-        <div className="table-scroll">
-          <table className="data static">
-            <thead><tr><th>File</th><th>Design Revision</th><th>Upload Date</th></tr></thead>
-            <tbody>
-              {tree.sourceFiles.map((s) => (
-                <tr key={s.id}>
-                  <td className="cell-name">
-                    <button type="button" className="link-btn" onClick={() => void open(s)} disabled={opening === s.id} title="Open file">
-                      {opening === s.id ? 'Opening…' : s.name}
-                    </button>
-                  </td>
-                  <td>
-                    {s.designRevision || '—'}
-                    {project.designRevision && s.designRevision === project.designRevision && <> <StatusPill tone="ok">Current</StatusPill></>}
-                  </td>
-                  <td className="nowrap">{s.uploadDate ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="file-grid">
+          {tree.sourceFiles.map((s) => {
+            const k = FILE_KIND[fileKind(s.name)]
+            const current = !!project.designRevision && s.designRevision === project.designRevision
+            return (
+              <li key={s.id}>
+                <button type="button" className="file-card" onClick={() => void open(s)} disabled={opening === s.id}
+                  title={previewKind(s.name) ? 'Open in viewer' : 'Download'} aria-label={`Open ${s.name}`}>
+                  <span className={`file-icon tint-${k.tone}`}>{k.icon}</span>
+                  <span className="file-meta">
+                    <span className="file-name">{opening === s.id ? 'Opening…' : s.name}</span>
+                    <span className="cell-sub">{k.label} · Rev {s.designRevision || '—'} · {s.uploadDate ?? '—'}</span>
+                  </span>
+                  {current && <StatusPill tone="ok">Current</StatusPill>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       )}
       {viewing && (
         <FileViewer name={viewing.name} file={viewing.file} error={viewing.error}

@@ -1,6 +1,6 @@
 // Reports: FR-13 (#84141). Preview and export always come from the live project tree (no reload needed).
-import { useEffect, useMemo, useState } from 'react'
-import { Download, Eye, FileSpreadsheet, Hospital, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BarChart3, ClipboardList, Download, Eye, FileSpreadsheet, Hospital, ListChecks, Plug, Plus } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { PRICE_STATUS } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
@@ -12,6 +12,13 @@ import { buildXlsx, downloadBlob } from '../lib/xlsx'
 import type { PageId } from '../screens'
 import { EmptyState } from '../components/ui'
 import { Field } from '../components/form'
+
+const REPORT_META: Record<ReportType, { icon: ReactNode; desc: string }> = {
+  boq: { icon: <ListChecks />, desc: 'Equipment and quantities by department and room' },
+  specs: { icon: <ClipboardList />, desc: 'BOQ plus brand, model and technical specs' },
+  requirements: { icon: <Plug />, desc: 'BOQ, specs and MEP requirements per line' },
+  summary: { icon: <BarChart3 />, desc: 'Priced totals per room or item for the tender' },
+}
 
 const fmtNum = (v: unknown, money?: boolean) =>
   typeof v === 'number' ? v.toLocaleString('en-US', money ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }) : (v as string) ?? ''
@@ -74,13 +81,24 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
 
       {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
 
+      <div className="report-cards" role="radiogroup" aria-label="Report type">
+        {REPORT_TYPES.map((t) => {
+          const meta = REPORT_META[t.id]
+          const on = type === t.id
+          return (
+            <button key={t.id} type="button" role="radio" aria-checked={on} className={`report-card${on ? ' on' : ''}`} disabled={!ready}
+              onClick={() => { setType(t.id); setPreviewed(t.id) }}>
+              <span className="report-icon">{meta.icon}</span>
+              <span className="report-title">{t.label}</span>
+              <span className="cell-sub">{meta.desc}</span>
+              {on && previewed === t.id && <span className="report-live"><Eye /> Previewing</span>}
+            </button>
+          )
+        })}
+      </div>
+
       <section className="table-card">
         <div className="card-body report-controls">
-          <Field label="Report Type">
-            <select className="input" value={type} onChange={(e) => { setType(e.target.value as ReportType); setPreviewed(undefined) }}>
-              {REPORT_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-          </Field>
           {type === 'summary' && (
             <Field label="Pricing View">
               <div className="segmented">
@@ -89,11 +107,12 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
               </div>
             </Field>
           )}
-          <button className="btn" onClick={() => setPreviewed(type)} disabled={!ready}><Eye /> {ready ? 'Preview' : 'Loading…'}</button>
+          <span className="cell-sub">{ready ? 'Pick a report above to preview it. The preview follows every Workspace change live.' : 'Loading project data…'}</span>
+          <button className="btn" onClick={() => setPreviewed(type)} disabled={!ready} style={{ marginLeft: 'auto' }}><Eye /> {ready ? 'Refresh preview' : 'Loading…'}</button>
         </div>
       </section>
 
-      <section className="table-card" style={{ marginTop: 16 }}>
+      <section className="table-card">
         {!report && (
           <EmptyState icon={<FileSpreadsheet />} title="No preview yet">Choose a report type and press Preview.</EmptyState>
         )}

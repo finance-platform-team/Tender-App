@@ -162,9 +162,6 @@ export function PriceMaster() {
             </select>
           )}
         </div>
-        <div className="pm-rule">
-          <b>Selection rule:</b> Budget uses the approved record with the newest Price Date for each equipment. Pending evidence is kept in history until it is approved.
-        </div>
         {!allRows && !loadErr && <div className="dropdown-empty">Loading…</div>}
         {allRows && rows.length === 0 && (
           <EmptyState icon={<Tag />} title={allRows.length ? 'No matching equipment' : 'No reference equipment yet'}>

@@ -293,13 +293,20 @@ export async function saveRequiredQty(lineId: string, qty: number): Promise<void
   unwrap(await Tnd_roomequipmentlinesService.update(lineId, asRec({ tnd_requiredqty: qty })), 'Save Required Qty')
 }
 
-/** FR-05b: marks the room's standard-sourced lines removed; their Standardized Qty stays for variance reporting. */
-export async function clearRoom(lines: EquipmentLine[]): Promise<string[]> {
-  const targets = lines.filter((l) => l.refId && !l.isRemoved)
+/**
+ * FR-05b: marks the selected lines removed (standard or manual). Nothing is deleted: a standard line keeps its
+ * Standardized Qty for variance reporting, and every line can be restored. Calls onCleared per line so a
+ * failure part-way still reflects the lines that were cleared.
+ */
+export async function clearRoom(lines: EquipmentLine[], onCleared?: (id: string) => void): Promise<string[]> {
+  const targets = lines.filter((l) => !l.isRemoved)
+  const done: string[] = []
   for (const l of targets) {
     unwrap(await Tnd_roomequipmentlinesService.update(l.id, asRec({ tnd_isremoved: true })), `Clear ${l.name}`)
+    done.push(l.id)
+    onCleared?.(l.id)
   }
-  return targets.map((l) => l.id)
+  return done
 }
 
 /** Puts a removed standard line back into the active plan. */

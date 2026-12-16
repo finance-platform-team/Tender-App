@@ -29,6 +29,8 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [editLine, setEditLine] = useState<EquipmentLine>()
   const [showRemoved, setShowRemoved] = useState(false)
   const [clearing, setClearing] = useState(false)
+  // Lines ticked for Clear Room; tied to the room they were picked in.
+  const [picked, setPicked] = useState<{ roomId?: string; ids: Set<string> }>({ ids: new Set() })
   const { toast, node: toastNode } = useToast()
   const { confirm, modal } = useConfirm()
   // Approved Price Master records drive Cost Impact (#84136 AC-04). Loaded once per visit.
@@ -98,21 +100,30 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
     }
   }
 
+  const pickedIds = picked.roomId === room?.id ? picked.ids : new Set<string>()
+  const togglePick = (ids: string[], on: boolean) => {
+    const next = new Set(pickedIds)
+    for (const id of ids) { if (on) next.add(id); else next.delete(id) }
+    setPicked({ roomId: room?.id, ids: next })
+  }
+
   const onClearRoom = async () => {
     if (!room) return
-    const targets = tree.lines.filter((l) => l.roomId === room.id && l.refId && !l.isRemoved)
-    if (!targets.length) { toast('No standard equipment to clear in this room'); return }
+    const targets = tree.lines.filter((l) => l.roomId === room.id && !l.isRemoved && pickedIds.has(l.id))
+    if (!targets.length) { toast('Tick the equipment lines to clear'); return }
+    const all = targets.length === tree.lines.filter((l) => l.roomId === room.id && !l.isRemoved).length
     const ok = await confirm({
-      title: `Clear ${room.roomMark}?`,
-      message: `${targets.length} standard equipment line${targets.length === 1 ? '' : 's'} will be removed from the active plan. Their Standardized Qty is kept for variance reporting, and you can restore them.`,
-      confirmLabel: 'Clear Room', danger: true,
+      title: all ? `Clear all equipment in ${room.roomMark}?` : `Clear ${targets.length} line${targets.length === 1 ? '' : 's'} in ${room.roomMark}?`,
+      message: `${targets.map((l) => l.name).join(', ')} will be removed from the active plan, budget and reports. Nothing is deleted: Standardized Qty is kept for variance reporting, and you can restore any line.`,
+      confirmLabel: all ? 'Clear Room' : 'Clear Selected', danger: true,
     })
     if (!ok) return
     setClearing(true)
+    const markRemoved = (id: string) => setTree((t) => ({ ...t, lines: t.lines.map((l) => (l.id === id ? { ...l, isRemoved: true } : l)) }))
     try {
-      const ids = new Set(await clearRoom(targets))
-      setTree((t) => ({ ...t, lines: t.lines.map((l) => (ids.has(l.id) ? { ...l, isRemoved: true } : l)) }))
-      toast('Room cleared')
+      await clearRoom(targets, markRemoved)
+      setPicked({ ids: new Set() })
+      toast(all ? 'Room cleared' : `${targets.length} line${targets.length === 1 ? '' : 's'} cleared`)
     } catch (e) {
       toast((e as Error).message); reloadTree()
     } finally { setClearing(false) }
@@ -146,6 +157,8 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const roomLines = room ? tree.lines.filter((l) => l.roomId === room.id) : []
   const active = roomLines.filter((l) => !l.isRemoved)
   const removed = roomLines.filter((l) => l.isRemoved)
+  const pickedCount = active.filter((l) => pickedIds.has(l.id)).length
+  const allPicked = active.length > 0 && pickedCount === active.length
 
   return (
     <div className="page">
@@ -233,7 +246,10 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
                   <button className="btn btn-ghost" onClick={() => open('room-edit')}><PencilLine /> Edit Room</button>
                   <button className="btn" onClick={() => open('standard')}><Boxes /> Add from Standard</button>
                   <button className="btn" onClick={() => open('manual')}><Plus /> Add Manual Line</button>
-                  <button className="btn" onClick={() => void onClearRoom()} disabled={clearing}><Eraser /> {clearing ? 'Clearing…' : 'Clear Room'}</button>
+                  <button className="btn" onClick={() => void onClearRoom()} disabled={clearing || !pickedCount}
+                    title={pickedCount ? undefined : 'Tick the equipment lines to clear'}>
+                    <Eraser /> {clearing ? 'Clearing…' : !pickedCount ? 'Clear Room' : allPicked ? `Clear Room (all ${pickedCount})` : `Clear Selected (${pickedCount})`}
+                  </button>
                 </div>
               </div>
 
@@ -244,12 +260,20 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
                   <table className="data static">
                     <thead>
                       <tr>
+                        <th className="pick-col">
+                          <input type="checkbox" className="pick" checked={allPicked} aria-label="Select all equipment lines"
+                            ref={(el) => { if (el) el.indeterminate = pickedCount > 0 && !allPicked }}
+                            onChange={(e) => togglePick(active.map((l) => l.id), e.target.checked)} disabled={clearing} />
+                        </th>
                         <th>Equipment</th><th>Basis</th><th className="r">Standardized Qty</th><th className="r">Required Qty</th>
                         <th className="r">Variance</th><th className="r">Variance %</th><th className="r">Cost Impact</th><th />
                       </tr>
                     </thead>
                     <tbody>
-                      {active.map((l) => <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }} />)}
+                      {active.map((l) => (
+                        <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }}
+                          picked={pickedIds.has(l.id)} onPick={(on) => togglePick([l.id], on)} pickDisabled={clearing} />
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -340,8 +364,9 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
 }
 
 /** One planned line. Required Qty edits recalculate variance immediately and save shortly after. */
-function LineRow({ line, price, onSpecs, onError }: {
+function LineRow({ line, price, onSpecs, onError, picked, onPick, pickDisabled }: {
   line: EquipmentLine; price?: PriceRecord; onSpecs: () => void; onError: (msg: string) => void
+  picked: boolean; onPick: (on: boolean) => void; pickDisabled: boolean
 }) {
   const { setTree } = useProjects()
   const [draft, setDraft] = useState(String(line.requiredQty))
@@ -377,7 +402,11 @@ function LineRow({ line, price, onSpecs, onError }: {
   const tone = !vr ? '' : vr.qty > 0 ? ' up' : vr.qty < 0 ? ' down' : ''
 
   return (
-    <tr>
+    <tr className={picked ? 'picked' : undefined}>
+      <td className="pick-col">
+        <input type="checkbox" className="pick" checked={picked} onChange={(e) => onPick(e.target.checked)} disabled={pickDisabled}
+          aria-label={`Select ${line.name}`} />
+      </td>
       <td>
         <div className="cell-name">{line.name}</div>
         <div className="cell-sub">

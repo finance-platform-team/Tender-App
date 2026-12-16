@@ -259,6 +259,11 @@ table.data td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertic
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data tbody tr { cursor: pointer; transition: background var(--t-fast); }
 table.data tbody tr:hover { background: var(--hover-bg); }
+/* Clear Room multi-select */
+table.data .pick-col { width: 36px; padding-right: 0; }
+input.pick { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--primary); vertical-align: middle; }
+input.pick:disabled { cursor: default; }
+table.data tbody tr.picked { background: var(--hover-bg); }
 table.data .r { text-align: right; font-variant-numeric: tabular-nums; }
 .cell-name { font-family: var(--font-head); font-weight: 600; }
 .cell-sub { font-size: 12px; color: var(--muted); }

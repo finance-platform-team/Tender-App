@@ -17,7 +17,7 @@ import { useToast } from '../components/hooks'
 const errText = (e: unknown) => (e as Error).message
 const today = () => new Date().toISOString().slice(0, 10)
 const statusTone = (s?: number): Tone => (s === OFFER_STATUS.Approved ? 'ok' : s === OFFER_STATUS.Rejected ? 'bad' : 'warn')
-const decisionTone = (d?: number): Tone => (d === DECISION.Approved ? 'ok' : d === DECISION.Rejected ? 'bad' : d === DECISION.Stage1Passed ? 'info' : 'none')
+const decisionTone = (d?: number): Tone => (d === DECISION.Approved ? 'ok' : d === DECISION.Rejected ? 'bad' : d === DECISION.Clarification ? 'warn' : d === DECISION.Stage1Passed ? 'info' : 'none')
 
 interface LineOption { id: string; refId?: string; label: string; name: string }
 
@@ -317,7 +317,9 @@ function EvaluationDrawer({ offer, itemLabel, criteria, existing, prices, onClos
 }) {
   const [answers, setAnswers] = useState<Answers>(existing?.answers ?? {})
   const [endUser, setEndUser] = useState<UserRef | undefined>(existing?.endUserId ? { id: existing.endUserId, name: existing.endUserName || 'Selected user', email: '' } : undefined)
-  const [decision, setDecision] = useState<number | undefined>(existing?.decision === DECISION.Approved || existing?.decision === DECISION.Rejected ? existing.decision : undefined)
+  const [decision, setDecision] = useState<number | undefined>(
+    existing?.decision === DECISION.Approved || existing?.decision === DECISION.Rejected || existing?.decision === DECISION.Clarification ? existing.decision : undefined)
+  const clarifying = decision === DECISION.Clarification
   const [note, setNote] = useState(existing?.note ?? '')
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -372,7 +374,9 @@ function EvaluationDrawer({ offer, itemLabel, criteria, existing, prices, onClos
   return (
     <Drawer open wide title={`Technical Evaluation — ${offer.reference}`} icon={<Scale />} onClose={() => { if (!busy) onClose() }} footer={<>
       <button className="btn" type="button" onClick={onClose} disabled={busy}>Cancel</button>
-      <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : st.complete ? 'Save Evaluation' : 'Save Progress'}</button>
+      <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>
+        {busy ? 'Saving…' : clarifying && st.gatePassed ? 'Save as Pending Clarification' : st.complete ? 'Save Evaluation' : 'Save Progress'}
+      </button>
     </>}>
       <div className="eval-head">
         <div>
@@ -397,14 +401,17 @@ function EvaluationDrawer({ offer, itemLabel, criteria, existing, prices, onClos
       </table>
 
       <div className="form-grid" style={{ marginTop: 16 }}>
-        <Field label="End User (feedback source)" required={st.complete} hint="Clinical user whose feedback was used for the End User feedback criterion">
+        <Field label="End User (feedback source)" required={st.complete && !clarifying} hint="Clinical user whose feedback was used for the End User feedback criterion">
           <UserPicker value={endUser} onChange={setEndUser} />
         </Field>
-        {st.complete && (
-          <Field label="Decision" required>
+        {st.gatePassed && (
+          <Field label="Decision" required={st.complete}
+            hint={clarifying ? 'Waiting on the supplier. The offer stays out of ranking, Price Master and Budget until you choose Approved or Rejected.'
+              : st.complete ? undefined : 'Mark Pending Clarification if you need information from the supplier before finishing.'}>
             <div className="segmented">
-              <button type="button" className={decision === DECISION.Approved ? 'on' : ''} onClick={() => setDecision(DECISION.Approved)}>Approved</button>
-              <button type="button" className={decision === DECISION.Rejected ? 'on' : ''} onClick={() => setDecision(DECISION.Rejected)}>Rejected</button>
+              {st.complete && <button type="button" className={decision === DECISION.Approved ? 'on' : ''} onClick={() => setDecision(DECISION.Approved)}>Approved</button>}
+              {st.complete && <button type="button" className={decision === DECISION.Rejected ? 'on' : ''} onClick={() => setDecision(DECISION.Rejected)}>Rejected</button>}
+              <button type="button" className={clarifying ? 'on' : ''} onClick={() => setDecision(clarifying ? undefined : DECISION.Clarification)}>Pending Clarification</button>
             </div>
           </Field>
         )}

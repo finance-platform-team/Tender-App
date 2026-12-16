@@ -34,7 +34,10 @@ export function Dashboard({ onNavigate }: Props) {
     const lineIds = new Set(tree.lines.filter((l) => !l.isRemoved).map((l) => l.id))
     const mine = offers.filter((o) => o.lineId && lineIds.has(o.lineId))
     const count = (st: number) => mine.filter((o) => o.status === st).length
-    return { total: mine.length, pending: count(OFFER_STATUS.Pending), approved: count(OFFER_STATUS.Approved), rejected: count(OFFER_STATUS.Rejected) }
+    return {
+      total: mine.length, pending: count(OFFER_STATUS.Pending), clarification: count(OFFER_STATUS.Clarification),
+      approved: count(OFFER_STATUS.Approved), rejected: count(OFFER_STATUS.Rejected),
+    }
   }, [offers, tree])
 
   const stats = useMemo(() => {
@@ -124,8 +127,11 @@ export function Dashboard({ onNavigate }: Props) {
           />
           <StageCard
             n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate}
-            tone={!offerStats?.total ? 'none' : offerStats.pending ? 'warn' : 'ok'}
-            status={!offerStats ? 'Loading…' : !offerStats.total ? 'No offers yet' : offerStats.pending ? `${offerStats.pending} pending Biomedical evaluation` : 'All offers evaluated'}
+            tone={!offerStats?.total ? 'none' : offerStats.pending || offerStats.clarification ? 'warn' : 'ok'}
+            status={!offerStats ? 'Loading…' : !offerStats.total ? 'No offers yet'
+              : offerStats.pending || offerStats.clarification
+                ? [offerStats.pending && `${offerStats.pending} pending Biomedical evaluation`, offerStats.clarification && `${offerStats.clarification} pending clarification`].filter(Boolean).join(' · ')
+                : 'All offers evaluated'}
             detail={offerStats?.total ? `${offerStats.total} offer${offerStats.total === 1 ? '' : 's'} · ${offerStats.approved} approved · ${offerStats.rejected} rejected` : 'Offers submitted against this project\'s equipment'}
           />
         </div>

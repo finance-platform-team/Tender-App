@@ -22,9 +22,10 @@ export const OfferFor = { 932100000: 'Project equipment', 932100001: 'CAPEX repl
 export const TechDocsStatus = { 932100000: 'Received', 932100001: 'Incomplete' } as Record<number, string>
 export const ROLE = { SupplyChain: 932100000, Commercial: 932100001 } as const
 export const SubmittedByRole = { 932100000: 'Supply Chain', 932100001: 'Commercial' } as Record<number, string>
-export const DECISION = { PendingGate: 932100000, Stage1Passed: 932100001, Approved: 932100002, Rejected: 932100003 } as const
+export const DECISION = { PendingGate: 932100000, Stage1Passed: 932100001, Approved: 932100002, Rejected: 932100003, Clarification: 932100004 } as const
 export const Decision = {
   932100000: 'Pending Gate', 932100001: 'Stage 1 Passed · Stage 2 In Progress', 932100002: 'Approved', 932100003: 'Rejected',
+  932100004: 'Pending Clarification',
 } as Record<number, string>
 
 /* ---------- roles (SRS 2.5: enforced at the point of action) ---------- */
@@ -308,6 +309,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
 
   let decision: number
   if (!st.gatePassed) decision = DECISION.Rejected // #84763 AC-02
+  // Waiting on the supplier: allowed at any point after the gate passes; scores so far are kept.
+  else if (i.finalDecision === DECISION.Clarification) decision = DECISION.Clarification
   else if (!st.complete) decision = DECISION.Stage1Passed // #84763 AC-03
   else {
     if (!i.endUserId) throw new Error('Select the end user whose feedback was used') // #81277 AC-01
@@ -353,7 +356,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
     }
   }
 
-  const offerStatus = decision === DECISION.Approved ? OFFER_STATUS.Approved : decision === DECISION.Rejected ? OFFER_STATUS.Rejected : OFFER_STATUS.Pending
+  const offerStatus = decision === DECISION.Approved ? OFFER_STATUS.Approved : decision === DECISION.Rejected ? OFFER_STATUS.Rejected
+    : decision === DECISION.Clarification ? OFFER_STATUS.Clarification : OFFER_STATUS.Pending
   if (offerStatus !== i.offer.status) unwrap(await Tnd_offersService.update(i.offer.id, asRec({ tnd_status: offerStatus })), 'Update offer status')
 
   // #81277 AC-02: an Approved offer becomes an Approved Price Master record (once).
@@ -378,6 +382,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
   const fmt2 = (n?: number) => (n ?? 0).toFixed(2)
   const message = !st.gatePassed
     ? `Saved · rejected at the mandatory gate (${fmt2(st.gateScore)} / 5)`
+    : decision === DECISION.Clarification
+      ? `Saved · pending supplier clarification (${st.otherScored} of ${st.otherTotal} criteria scored) · no effect on Budget or ranking`
     : !st.complete
       ? `Saved · gate passed (${fmt2(st.gateScore)} / 5) · Stage 2 ${st.otherScored ? 'in progress' : 'pending'} (${st.otherScored} of ${st.otherTotal} scored)`
       : `Saved · ${st.overall?.toFixed(1)}/100 · ${decision === DECISION.Approved ? priceNote : 'rejected'}`
@@ -415,7 +421,8 @@ export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>): Rank
   return rows.map((r) => {
     const rank = r.eligible ? ++n : undefined
     const d = r.evaluation?.decision
-    const rec = !r.evaluation ? 'Not evaluated' : d === DECISION.Rejected ? 'Not eligible' : !r.eligible ? 'Evaluation in progress'
+    const rec = !r.evaluation ? 'Not evaluated' : d === DECISION.Rejected ? 'Not eligible' : d === DECISION.Clarification ? 'Awaiting supplier clarification'
+      : !r.eligible ? 'Evaluation in progress'
       : rank === 1 ? 'Highest ranked eligible offer' : 'Eligible'
     return { offer: r.offer, evaluation: r.evaluation, rank, eligible: r.eligible, recommendation: rec }
   })

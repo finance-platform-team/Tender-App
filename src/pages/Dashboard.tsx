@@ -90,7 +90,7 @@ export function Dashboard({ onNavigate }: Props) {
   const readiness = stats.active.length ? Math.round(((stats.active.length - stats.unresolved.length) / stats.active.length) * 100) : 0
   const cur = budget?.currency != null ? Currency[budget.currency] : ''
   const tones = [intakeTone, planningTone, pricingTone, offersTone]
-  const leadingDone = tones.findIndex((t) => t !== 'ok') === -1 ? tones.length : tones.findIndex((t) => t !== 'ok')
+  const doneStages = tones.filter((t) => t === 'ok').length
   const chips: { icon: ReactNode; text: string }[] = [
     { icon: <Hash />, text: project.code },
     { icon: <Hospital />, text: project.hospital },
@@ -145,9 +145,14 @@ export function Dashboard({ onNavigate }: Props) {
 
       {/* AC-04: tender-cycle stages, one click into each stage */}
       <section aria-label="Tender cycle">
-        <h2 className="section-title">Tender cycle</h2>
+        <div className="section-head">
+          <h2 className="section-title">Tender cycle</h2>
+          <span className="cycle-progress">
+            <span className="cycle-bar" aria-hidden="true"><span style={{ width: `${(doneStages / tones.length) * 100}%` }} /></span>
+            {doneStages} of {tones.length} stages complete
+          </span>
+        </div>
         <div className="stepper">
-          <div className="stepper-track" aria-hidden="true"><div className="stepper-fill" style={{ width: `${(Math.min(leadingDone, 3) / 3) * 100}%` }} /></div>
           <StageCard
             n={1} page="intake" title="Design Intake" onNavigate={onNavigate} tone={intakeTone}
             status={label(ApprovalStatus, project.approvalStatus) || 'No approval status'}

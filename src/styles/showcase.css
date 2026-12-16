@@ -246,9 +246,12 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .hero-lock svg { width: 13px; height: 13px; }
 
 /* ---------- Dashboard: tender-cycle stepper ---------- */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.section-head .section-title { margin: 0; }
+.cycle-progress { display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cycle-bar { width: 120px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.cycle-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--grad-primary); box-shadow: var(--glow); transition: width 1s var(--ease-out); }
 .stepper { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.stepper-track { position: absolute; left: 12.5%; right: 12.5%; top: 31px; height: 3px; border-radius: 3px; background: var(--line); z-index: 0; }
-.stepper-fill { height: 100%; border-radius: inherit; background: var(--grad-primary); box-shadow: var(--glow); transition: width 1s var(--ease-out); }
 .step {
   position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
   padding: 16px 16px 18px; border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--line);
@@ -286,7 +289,6 @@ table.data.static tbody tr:hover { box-shadow: none; }
 }
 @media (max-width: 900px) {
   .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stepper-track { display: none; }
 }
 @media (max-width: 760px) {
   .page { padding: 18px 12px 32px; }
@@ -307,5 +309,5 @@ table.data.static tbody tr:hover { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
   .page > *, .empty-icon, .hero-eyebrow .live { animation: none !important; }
   .count-up { transition: none !important; }
-  .ring-bar, .stepper-fill, .chain-bar > span { transition: none !important; }
+  .ring-bar, .cycle-bar > span, .chain-bar > span { transition: none !important; }
 }

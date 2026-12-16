@@ -1,26 +1,71 @@
 // Price Master: FR-08 (#84138) Update Reference Equipment Price, FR-09 (#84139) Bulk Import Approved Price List.
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Check, Download, FileUp, Paperclip, Plus, Search, Star, Tag, Upload } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  Boxes, Check, Clock, Download, FileUp, History, Hourglass, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload,
+} from 'lucide-react'
 import { listDepartmentMasters } from '../data/repo'
+import { useProjects } from '../data/projectStore'
 import { listAllReferences } from '../data/reference'
 import type { Reference } from '../data/workspace'
 import {
   Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
 } from '../data/choices'
 import {
-  MAX_ATTACHMENT_BYTES, approvePrice, createPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
+  MAX_ATTACHMENT_BYTES, approvePrice, approvedAt, createPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
   type OfferRef, type PriceRecord,
 } from '../data/prices'
 import { TEMPLATE_CSV, importValidRows, parseCsv, validateRows, type ImportRow } from '../data/priceImport'
-import { Drawer, EmptyState, StatusPill } from '../components/ui'
+import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
 const errText = (e: unknown) => (e as Error).message
 const today = () => new Date().toISOString().slice(0, 10)
-type StatusFilter = 'all' | 'approved' | 'pending'
+const DAY = 24 * 60 * 60 * 1000
+/** "Current" = an approved price dated within the past 3 months. */
+const FRESH_DAYS = 90
+type Freshness = 'current' | 'old' | 'none'
+type StatusFilter = 'all' | Freshness | 'pending'
+type Scope = 'all' | 'project'
+
+/** One row per governed reference equipment, built from all its price records. */
+interface EquipmentRow {
+  ref: Reference
+  dept: string
+  records: PriceRecord[]
+  latest?: PriceRecord
+  pending: PriceRecord[]
+  recent: number
+  freshness: Freshness
+}
+
+const freshnessOf = (p: PriceRecord | undefined, now: number): Freshness =>
+  !p ? 'none' : now - Date.parse(p.priceDate) <= FRESH_DAYS * DAY ? 'current' : 'old'
+
+function buildEquipmentRows(refs: Reference[], prices: PriceRecord[], deptName: (id: string) => string, now = Date.now()): EquipmentRow[] {
+  const byRef = new Map<string, PriceRecord[]>()
+  for (const p of prices) byRef.set(p.refId, [...(byRef.get(p.refId) ?? []), p])
+  return refs.map((ref) => {
+    const records = (byRef.get(ref.id) ?? []).slice().sort((a, b) => b.priceDate.localeCompare(a.priceDate) || approvedAt(b).localeCompare(approvedAt(a)))
+    const latest = latestApproved(records, ref.id)
+    const approved = records.filter((p) => p.status === PRICE_STATUS.Approved)
+    return {
+      ref, dept: deptName(ref.departmentId), records, latest,
+      pending: records.filter((p) => p.status === PRICE_STATUS.Pending),
+      recent: approved.filter((p) => now - Date.parse(p.priceDate) <= FRESH_DAYS * DAY).length,
+      freshness: freshnessOf(latest, now),
+    }
+  }).sort((a, b) => a.dept.localeCompare(b.dept) || a.ref.name.localeCompare(b.ref.name))
+}
+
+const FRESH_PILL: Record<Freshness, { tone: Tone; text: string }> = {
+  current: { tone: 'ok', text: 'Current' },
+  old: { tone: 'warn', text: 'Older than 3 months' },
+  none: { tone: 'bad', text: 'No approved price' },
+}
 
 export function PriceMaster() {
+  const { project, tree } = useProjects()
   const [refs, setRefs] = useState<Reference[]>()
   const [depts, setDepts] = useState<Map<string, string>>(new Map())
   const [prices, setPrices] = useState<PriceRecord[]>()
@@ -28,8 +73,11 @@ export function PriceMaster() {
   const [loadErr, setLoadErr] = useState<string>()
   const [q, setQ] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [scope, setScope] = useState<Scope>('all')
   const [panel, setPanel] = useState<'add' | 'import'>()
   const [panelKey, setPanelKey] = useState(0)
+  const [fixedRef, setFixedRef] = useState<string>()
+  const [historyRef, setHistoryRef] = useState<string>()
   const [approving, setApproving] = useState<string>()
   const { toast, node: toastNode } = useToast()
 
@@ -41,25 +89,25 @@ export function PriceMaster() {
     return () => { alive = false }
   }, [])
 
-  const refById = useMemo(() => new Map((refs ?? []).map((r) => [r.id, r])), [refs])
-  const inUse = useMemo(() => {
-    const ids = new Set<string>()
-    for (const r of refs ?? []) { const p = latestApproved(prices ?? [], r.id); if (p) ids.add(p.id) }
-    return ids
-  }, [refs, prices])
+  const deptName = useCallback((id: string) => depts.get(id) ?? '', [depts])
+  const allRows = useMemo(() => (refs && prices ? buildEquipmentRows(refs, prices, deptName) : undefined), [refs, prices, deptName])
+  const projectRefIds = useMemo(() => new Set(tree.lines.filter((l) => !l.isRemoved && l.refId).map((l) => l.refId!)), [tree.lines])
+  const scoped = (allRows ?? []).filter((r) => scope === 'all' || projectRefIds.has(r.ref.id))
 
   const needle = q.trim().toLowerCase()
-  const rows = (prices ?? [])
-    .filter((p) => statusFilter === 'all' || (statusFilter === 'approved' ? p.status === PRICE_STATUS.Approved : p.status === PRICE_STATUS.Pending))
-    .filter((p) => {
-      if (!needle) return true
-      const r = refById.get(p.refId)
-      return [r?.name ?? '', r?.refCode ?? '', depts.get(r?.departmentId ?? '') ?? '', p.supplier, p.sourceReference, p.brand, p.model]
-        .some((s) => s.toLowerCase().includes(needle))
-    })
-    .sort((a, b) => b.priceDate.localeCompare(a.priceDate))
-  const pendingCount = (prices ?? []).filter((p) => p.status === PRICE_STATUS.Pending).length
-  const open = (p: 'add' | 'import') => { setPanel(p); setPanelKey((k) => k + 1) }
+  const rows = scoped
+    .filter((r) => statusFilter === 'all' || (statusFilter === 'pending' ? r.pending.length > 0 : r.freshness === statusFilter))
+    .filter((r) => !needle || [r.ref.name, r.ref.refCode, r.dept, r.ref.brand, r.ref.model, ...r.records.flatMap((p) => [p.supplier, p.sourceReference, p.brand, p.model])]
+      .some((s) => s.toLowerCase().includes(needle)))
+
+  const priced = scoped.filter((r) => r.latest).length
+  const coverage = scoped.length ? Math.round((priced / scoped.length) * 100) : 0
+  const current = scoped.filter((r) => r.freshness === 'current').length
+  const pendingCount = scoped.reduce((s, r) => s + r.pending.length, 0)
+  const count = (f: StatusFilter) => (f === 'all' ? scoped.length : f === 'pending' ? scoped.filter((r) => r.pending.length).length : scoped.filter((r) => r.freshness === f).length)
+
+  const open = (p: 'add' | 'import', refId?: string) => { setFixedRef(refId); setPanel(p); setPanelKey((k) => k + 1) }
+  const history = allRows?.find((r) => r.ref.id === historyRef)
 
   const onApprove = async (p: PriceRecord) => {
     setApproving(p.id)
@@ -75,7 +123,7 @@ export function PriceMaster() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Price Master</h1>
-          <p className="page-sub">Priced evidence for each governed reference equipment. Budget uses the latest approved Landed Unit Cost.</p>
+          <p className="page-sub">One row per governed reference equipment. Budget uses its latest approved Landed Unit Cost; every price stays in its history.</p>
         </div>
         <div className="page-actions">
           <button className="btn" onClick={() => open('import')} disabled={!refs}><FileUp /> Bulk Import</button>
@@ -85,66 +133,99 @@ export function PriceMaster() {
 
       {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
 
+      <div className="kpis">
+        <PmKpi icon={<Boxes />} tone="accent" label={scope === 'project' ? 'Project Equipment' : 'Reference Equipment'} value={String(scoped.length)}
+          sub={scope === 'project' ? `Governed items used in ${project?.name ?? 'this project'}` : 'Governed equipment with a reference'} />
+        <PmKpi icon={<ShieldCheck />} tone={coverage >= 80 ? 'ok' : coverage >= 40 ? 'warn' : 'bad'} label="Approved Price Coverage" value={`${coverage}%`}
+          sub={`${priced} of ${scoped.length} have an approved price`} />
+        <PmKpi icon={<Clock />} tone="info" label="Current Prices" value={String(current)} sub="Latest approved price dated within 3 months" />
+        <PmKpi icon={<Hourglass />} tone={pendingCount ? 'warn' : 'ok'} label="Pending Price Evidence" value={String(pendingCount)} sub="Records awaiting approval" />
+      </div>
+
       <section className="table-card">
-        <div className="card-head">
-          <div className="segmented" role="tablist">
-            {(['all', 'approved', 'pending'] as const).map((s) => (
-              <button key={s} className={`${statusFilter === s ? ' on' : ''}`} onClick={() => setStatusFilter(s)}>
-                {s === 'all' ? `All (${prices?.length ?? 0})` : s === 'approved' ? 'Approved' : `Pending Approval (${pendingCount})`}
-              </button>
-            ))}
-          </div>
+        <div className="card-head pm-filters">
           <label className="table-search">
             <Search />
-            <input className="input" placeholder="Search equipment, supplier, reference…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input" placeholder="Search equipment, brand, supplier, reference…" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
+          <select className="input pm-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} aria-label="Price status">
+            <option value="all">All statuses ({count('all')})</option>
+            <option value="current">Current ({count('current')})</option>
+            <option value="old">Older than 3 months ({count('old')})</option>
+            <option value="none">No approved price ({count('none')})</option>
+            <option value="pending">Has pending evidence ({count('pending')})</option>
+          </select>
+          {project && (
+            <select className="input pm-select" value={scope} onChange={(e) => setScope(e.target.value as Scope)} aria-label="Equipment scope">
+              <option value="all">All reference equipment</option>
+              <option value="project">Used in {project.name}</option>
+            </select>
+          )}
         </div>
-        {!prices && !loadErr && <div className="dropdown-empty">Loading…</div>}
-        {prices && rows.length === 0 && (
-          <EmptyState icon={<Tag />} title={prices.length ? 'No matching price records' : 'No price records yet'}
-            action={!prices.length ? <button className="btn" onClick={() => open('add')}><Plus /> Add Price Record</button> : undefined}>
-            {!prices.length && (refs?.length
-              ? 'Record a price from a Purchase Order, a market benchmark or an offer, or bulk-import an approved price list.'
-              : 'Add equipment to Department Equipment Reference first, then record its prices here.')}
+        <div className="pm-rule">
+          <b>Selection rule:</b> Budget uses the approved record with the newest Price Date for each equipment. Pending evidence is kept in history until it is approved.
+        </div>
+        {!allRows && !loadErr && <div className="dropdown-empty">Loading…</div>}
+        {allRows && rows.length === 0 && (
+          <EmptyState icon={<Tag />} title={allRows.length ? 'No matching equipment' : 'No reference equipment yet'}>
+            {!allRows.length && 'Add equipment to Department Equipment Reference first, then record its prices here.'}
           </EmptyState>
         )}
         {rows.length > 0 && (
           <div className="table-scroll">
-            <table className="data static">
+            <table className="data static pm-table">
               <thead>
                 <tr>
-                  <th>Equipment</th><th>Source</th><th>Supplier</th><th className="r">Unit Price</th><th className="r">Landed Unit Cost</th>
-                  <th>Price Date</th><th>Status</th><th />
+                  <th>Equipment</th><th>Brand / Model</th><th>Prices (3 months)</th><th className="r">Latest Approved Price</th><th>Price Date</th>
+                  <th>Freshness</th><th>Source</th><th>Supplier</th><th>Approval</th><th />
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => {
-                  const r = refById.get(p.refId)
+                {rows.map((r) => {
+                  const p = r.latest
+                  const fresh = FRESH_PILL[r.freshness]
+                  const brand = p?.brand || r.ref.brand
+                  const model = p?.model || r.ref.model
                   return (
-                    <tr key={p.id}>
+                    <tr key={r.ref.id}>
                       <td>
-                        <div className="cell-name">{r?.name ?? '—'}</div>
-                        <div className="cell-sub"><span className="mono">{r?.refCode}</span> · {depts.get(r?.departmentId ?? '') ?? '—'}</div>
+                        <div className="cell-name">{r.ref.name}</div>
+                        <div className="cell-sub"><span className="mono">{r.ref.refCode}</span> · {r.dept || '—'}</div>
                       </td>
                       <td>
-                        <div>{label(PriceSourceType, p.sourceType)}</div>
-                        <div className="cell-sub">{p.sourceReference || '—'}{p.attachmentName && <> · <Paperclip size={11} /> {p.attachmentName}</>}</div>
+                        <div>{brand || '—'}</div>
+                        <div className="cell-sub">{model || '—'}</div>
                       </td>
                       <td>
-                        <div>{p.supplier || '—'}</div>
-                        {(p.brand || p.model) && <div className="cell-sub">{[p.brand, p.model].filter(Boolean).join(' · ')}</div>}
+                        {r.recent
+                          ? <StatusPill tone="ok">{r.recent} price{r.recent === 1 ? '' : 's'}</StatusPill>
+                          : <StatusPill tone="warn">None in 3 months</StatusPill>}
                       </td>
-                      <td className="r nowrap">{money(p.unitPrice, p.currency)}</td>
-                      <td className="r nowrap"><b>{money(p.landed, p.currency)}</b></td>
-                      <td className="nowrap">{p.priceDate || '—'}</td>
+                      <td className="r nowrap">
+                        {p ? <>
+                          <b>{money(p.landed, p.currency)}</b>
+                          {p.landed !== p.unitPrice && <div className="cell-sub">Unit {money(p.unitPrice, p.currency)}</div>}
+                        </> : '—'}
+                      </td>
+                      <td className="nowrap">{p?.priceDate || '—'}</td>
+                      <td><StatusPill tone={fresh.tone}>{fresh.text}</StatusPill></td>
                       <td>
-                        <StatusPill tone={p.status === PRICE_STATUS.Approved ? 'ok' : 'warn'}>{label(PriceStatus, p.status)}</StatusPill>
-                        {inUse.has(p.id) && <div className="cell-sub in-use"><Star size={11} /> Used by Budget</div>}
+                        <div>{p ? label(PriceSourceType, p.sourceType) : '—'}</div>
+                        {p && <div className="cell-sub">{p.sourceReference || '—'}{p.attachmentName && <> · <Paperclip size={11} /></>}</div>}
+                      </td>
+                      <td>{p?.supplier || '—'}</td>
+                      <td>
+                        {p ? <StatusPill tone="ok">Approved</StatusPill> : r.pending.length ? <StatusPill tone="warn">Pending approval</StatusPill> : <StatusPill tone="none">Missing</StatusPill>}
+                        {p && r.pending.length > 0 && <div className="cell-sub">+{r.pending.length} pending</div>}
                       </td>
                       <td className="r">
-                        {p.status === PRICE_STATUS.Pending && (
-                          <button className="btn btn-ghost" onClick={() => void onApprove(p)} disabled={approving === p.id}><Check /> {approving === p.id ? 'Approving…' : 'Approve'}</button>
-                        )}
+                        <div className="pm-actions">
+                          <button className="btn" onClick={() => open('add', r.ref.id)}><PencilLine /> Update Price</button>
+                          <button className="btn btn-ghost" onClick={() => setHistoryRef(r.ref.id)} disabled={!r.records.length}
+                            title={r.records.length ? 'Price history' : 'No price records yet'}>
+                            <History /> {r.records.length}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -156,29 +237,93 @@ export function PriceMaster() {
       </section>
 
       <PriceDrawer
-        key={`p${panelKey}`} open={panel === 'add'} refs={refs ?? []} deptName={(id) => depts.get(id) ?? ''} offers={offers}
+        key={`p${panelKey}`} open={panel === 'add'} refs={refs ?? []} deptName={deptName} offers={offers} fixedRef={fixedRef}
         onClose={() => setPanel(undefined)}
-        onSaved={(p) => { setPrices((l) => [p, ...(l ?? [])]); setPanel(undefined); toast('Price record saved') }}
+        onSaved={(p) => { setPrices((l) => [p, ...(l ?? [])]); setPanel(undefined); toast(p.status === PRICE_STATUS.Approved ? 'Price updated' : 'Price saved as pending evidence') }}
       />
       <ImportDrawer
-        key={`i${panelKey}`} open={panel === 'import'} refs={refs ?? []} deptName={(id) => depts.get(id) ?? ''} existing={prices ?? []}
+        key={`i${panelKey}`} open={panel === 'import'} refs={refs ?? []} deptName={deptName} existing={prices ?? []}
         onClose={() => setPanel(undefined)}
         onImported={(list) => setPrices((l) => [...list, ...(l ?? [])])}
       />
+      <HistoryDrawer row={history} approving={approving} onApprove={(p) => void onApprove(p)} onClose={() => setHistoryRef(undefined)}
+        onUpdate={() => { const id = historyRef; setHistoryRef(undefined); open('add', id) }} />
       {toastNode}
     </div>
   )
 }
 
+function PmKpi({ icon, tone, label: title, value, sub }: { icon: ReactNode; tone: 'accent' | 'info' | 'ok' | 'warn' | 'bad'; label: string; value: string; sub: string }) {
+  return (
+    <div className={`kpi${tone === 'accent' ? '' : ` ${tone}`}`}>
+      <div className="kpi-top"><span className={`kpi-icon tint-${tone}`}>{icon}</span><span className="kpi-label">{title}</span></div>
+      <div className="kpi-value nowrap">{value}</div>
+      <div className="kpi-ctx">{sub}</div>
+    </div>
+  )
+}
+
+/* ---------- price history for one equipment ---------- */
+
+function HistoryDrawer({ row, approving, onApprove, onClose, onUpdate }: {
+  row?: EquipmentRow; approving?: string; onApprove: (p: PriceRecord) => void; onClose: () => void; onUpdate: () => void
+}) {
+  const fmtAt = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+  return (
+    <Drawer open={!!row} title={row ? `Price History · ${row.ref.name}` : 'Price History'} icon={<History />} onClose={onClose} footer={<>
+      <button className="btn" type="button" onClick={onClose}>Close</button>
+      <button className="btn btn-primary" type="button" onClick={onUpdate}><PencilLine /> Update Price</button>
+    </>}>
+      {row && (
+        <div className="form-grid">
+          <div className="cell-sub"><span className="mono">{row.ref.refCode}</span> · {row.dept || '—'} · {row.records.length} record{row.records.length === 1 ? '' : 's'}</div>
+          <ol className="pm-history">
+            {row.records.map((p) => {
+              const used = p.id === row.latest?.id
+              const approved = p.status === PRICE_STATUS.Approved
+              return (
+                <li key={p.id} className={used ? 'used' : ''}>
+                  <div className="pm-history-head">
+                    <b>{money(p.landed, p.currency)}</b>
+                    <span className="cell-sub">{p.priceDate}</span>
+                    <StatusPill tone={approved ? 'ok' : 'warn'}>{label(PriceStatus, p.status)}</StatusPill>
+                    {used && <span className="cell-sub in-use"><Star size={11} /> Used by Budget</span>}
+                  </div>
+                  <div className="cell-sub">
+                    {[label(PriceSourceType, p.sourceType), p.sourceReference, p.supplier, [p.brand, p.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || '—'}
+                    {p.attachmentName && <> · <Paperclip size={11} /> {p.attachmentName}</>}
+                  </div>
+                  {(p.shipping || p.customs || p.installation || p.vat) ? (
+                    <div className="cell-sub">
+                      Unit {money(p.unitPrice, p.currency)} + shipping {money(p.shipping)} + customs {money(p.customs)} + installation {money(p.installation)} + VAT {money(p.vat)}
+                    </div>
+                  ) : null}
+                  <div className="cell-sub">{approved ? `Approved ${fmtAt(approvedAt(p))}` : `Recorded ${fmtAt(p.createdOn)}`}</div>
+                  {!approved && (
+                    <div><button className="btn btn-ghost" onClick={() => onApprove(p)} disabled={approving === p.id}><Check /> {approving === p.id ? 'Approving…' : 'Approve'}</button></div>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )}
+    </Drawer>
+  )
+}
+
 /* ---------- FR-08: add price record ---------- */
 
-function PriceDrawer({ open, refs, deptName, offers, onClose, onSaved }: {
+function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved }: {
   open: boolean; refs: Reference[]; deptName: (id: string) => string; offers: OfferRef[]
+  /** Update Price: the equipment is already chosen and cannot be changed. */
+  fixedRef?: string
   onClose: () => void; onSaved: (p: PriceRecord) => void
 }) {
+  const preset = fixedRef ? refs.find((r) => r.id === fixedRef) : undefined
   const [f, setF] = useState({
-    ref: '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100000), price: '', date: today(),
-    sourceRef: '', supplier: '', brand: '', model: '', shipping: '', customs: '', installation: '', vat: '', fx: '',
+    ref: preset?.id ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100000), price: '', date: today(),
+    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '',
   })
   const [file, setFile] = useState<File>()
   const [err, setErr] = useState<string>()
@@ -231,13 +376,13 @@ function PriceDrawer({ open, refs, deptName, offers, onClose, onSaved }: {
   }
 
   return (
-    <Drawer open={open} title="Add Price Record" icon={<Tag />} onClose={close} footer={<>
+    <Drawer open={open} title={preset ? `Update Price · ${preset.name}` : 'Add Price Record'} icon={<Tag />} onClose={close} footer={<>
       <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
       <button className="btn btn-primary" type="submit" form="price-form" disabled={busy}>{busy ? 'Saving…' : 'Save Price Record'}</button>
     </>}>
       <form id="price-form" className="form-grid" onSubmit={submit} noValidate>
         <Field label="Reference Equipment" required>
-          <select className="input" value={f.ref} onChange={(e) => pickRef(e.target.value)}>
+          <select className="input" value={f.ref} onChange={(e) => pickRef(e.target.value)} disabled={!!preset}>
             <option value="">{refs.length ? 'Select equipment…' : 'No reference equipment yet'}</option>
             {sortedRefs.map((r) => <option key={r.id} value={r.id}>{r.name} — {deptName(r.departmentId)} ({r.refCode})</option>)}
           </select>

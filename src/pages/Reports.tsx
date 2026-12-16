@@ -114,7 +114,7 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
 
       <section className="table-card">
         {!report && (
-          <EmptyState icon={<FileSpreadsheet />} title="No preview yet">Choose a report type and press Preview.</EmptyState>
+          <EmptyState icon={<FileSpreadsheet />} title="No preview yet">Pick a report above to preview it here, then export it to Excel.</EmptyState>
         )}
         {report && (
           <>

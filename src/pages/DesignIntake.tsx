@@ -378,7 +378,7 @@ function SourceFiles({ project, toast }: { project: Project; toast: (t: string) 
                   title={previewKind(s.name) ? 'Open in viewer' : 'Download'} aria-label={`Open ${s.name}`}>
                   <span className={`file-icon tint-${k.tone}`}>{k.icon}</span>
                   <span className="file-meta">
-                    <span className="file-name">{opening === s.id ? 'Opening…' : s.name}</span>
+                    <span className="file-name" title={s.name}>{opening === s.id ? 'Opening…' : s.name}</span>
                     <span className="cell-sub">{k.label} · Rev {s.designRevision || '—'} · {s.uploadDate ?? '—'}</span>
                   </span>
                   {current && <StatusPill tone="ok">Current</StatusPill>}

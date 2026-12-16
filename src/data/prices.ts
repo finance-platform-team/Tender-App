@@ -88,7 +88,9 @@ export function latestApproved(prices: PriceRecord[], refId: string | undefined,
   let best: PriceRecord | undefined
   for (const p of prices) {
     if (p.refId !== refId || p.status !== PRICE_STATUS.Approved || !withinLock(p, lockDate)) continue
-    if (!best || p.priceDate > best.priceDate) best = p
+    // Same Price Date: the most recently approved wins (then id), so every screen picks the same record.
+    if (!best || p.priceDate > best.priceDate
+      || (p.priceDate === best.priceDate && (approvedAt(p) > approvedAt(best) || (approvedAt(p) === approvedAt(best) && p.id > best.id)))) best = p
   }
   return best
 }

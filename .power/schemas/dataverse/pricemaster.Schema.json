@@ -461,6 +461,14 @@
           "x-ms-read-only": true,
           "maxLength": 200
         },
+        "tnd_reviewcomment": {
+          "type": "string",
+          "title": "Review Comment",
+          "x-ms-dataverse-attribute": "tnd_reviewcomment",
+          "x-ms-dataverse-type": "MemoType",
+          "x-ms-schema-name": "tnd_ReviewComment",
+          "maxLength": 2000
+        },
         "tnd_shippingcost": {
           "type": "string",
           "title": "Shipping",
@@ -522,14 +530,17 @@
           "x-ms-schema-name": "tnd_Status",
           "required": true,
           "enum": [
+            "Rejected",
             "Approved",
             "Pending Approval"
           ],
           "x-ms-enum-values": [
+            932100002,
             932100000,
             932100001
           ],
           "Color": [
+            "#0000ff",
             null,
             null
           ],

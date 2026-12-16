@@ -623,6 +623,12 @@ table.data.removed td { color: var(--muted); padding: 8px 12px; }
 .pm-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .pm-history li { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .pm-history li.used { border-color: var(--accent); }
+.pm-history li.rejected { opacity: .75; }
+.pm-comment { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--hover-bg); }
+.pm-comment svg { flex-shrink: 0; margin-top: 2px; color: var(--muted); }
+.pm-review { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.pm-review textarea { resize: vertical; min-height: 54px; }
+.pm-review-actions { display: flex; gap: 6px; }
 .pm-history-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .text-bad { color: var(--bad); font-size: 12.5px; }
 .import-summary { font-size: 13px; color: var(--muted); }

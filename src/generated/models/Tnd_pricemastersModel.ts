@@ -27,6 +27,7 @@ export const Tnd_pricemasterstnd_sourcetype = {
 } as const;
 export type Tnd_pricemasterstnd_sourcetype = keyof typeof Tnd_pricemasterstnd_sourcetype;
 export const Tnd_pricemasterstnd_status = {
+  932100002: 'Rejected',
   932100000: 'Approved',
   932100001: 'PendingApproval'
 } as const;
@@ -54,6 +55,7 @@ export interface Tnd_pricemastersBase {
   tnd_pricedate?: string;
   tnd_pricemasterid: string;
   "tnd_RelatedOffer@odata.bind"?: string;
+  tnd_reviewcomment?: string;
   tnd_shippingcost?: number;
   tnd_sourcereference?: string;
   tnd_sourcetype: Tnd_pricemasterstnd_sourcetype;

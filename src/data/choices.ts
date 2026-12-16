@@ -16,11 +16,12 @@ export const EquipmentType: ChoiceMap = {
 }
 
 export const PriceSourceType: ChoiceMap = { 932100000: 'Purchase Order', 932100001: 'Market Benchmark', 932100002: 'Supply Chain Offer', 932100003: 'Commercial Offer' }
-export const PriceStatus: ChoiceMap = { 932100000: 'Approved', 932100001: 'Pending Approval' }
+export const PriceStatus: ChoiceMap = { 932100000: 'Approved', 932100001: 'Pending Approval', 932100002: 'Rejected' }
 export const OfferStatus: ChoiceMap = { 932100000: 'Pending Biomedical Evaluation', 932100001: 'Approved', 932100002: 'Rejected', 932100003: 'Pending Clarification' }
 
 export const SOURCE = { PurchaseOrder: 932100000, MarketBenchmark: 932100001, SupplyChainOffer: 932100002, CommercialOffer: 932100003 } as const
-export const PRICE_STATUS = { Approved: 932100000, Pending: 932100001 } as const
+/** Rejected: reviewed and refused; kept in history only, never used by Budget. */
+export const PRICE_STATUS = { Approved: 932100000, Pending: 932100001, Rejected: 932100002 } as const
 /** Clarification: Biomedical is waiting on the supplier; no Budget, ranking or Price Master effect until it is decided. */
 export const OFFER_STATUS = { Pending: 932100000, Approved: 932100001, Rejected: 932100002, Clarification: 932100003 } as const
 

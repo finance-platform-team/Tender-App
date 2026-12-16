@@ -35,6 +35,11 @@ export interface PriceRecord {
   /** When the record became Approved (ISO). Older records have none; their creation time stands in. */
   approvedOn?: string
   createdOn?: string
+  /** Reviewer's note when the record was approved or rejected. */
+  reviewComment: string
+  /** Last change (the review, for an approved or rejected record). */
+  modifiedOn?: string
+  modifiedBy: string
 }
 
 function toPrice(r: Row): PriceRecord {
@@ -60,6 +65,9 @@ function toPrice(r: Row): PriceRecord {
     attachmentName: str(r, 'tnd_attachment_name'),
     approvedOn: str(r, 'tnd_approvedon') || undefined,
     createdOn: str(r, 'createdon') || undefined,
+    reviewComment: str(r, 'tnd_reviewcomment'),
+    modifiedOn: str(r, 'modifiedon') || undefined,
+    modifiedBy: str(r, 'modifiedbyname'),
   }
 }
 
@@ -186,12 +194,20 @@ export async function createPrice(i: PriceInput, attachment?: File): Promise<Pri
     shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status, fxRate: i.fxRate ?? 0,
     attachmentName: attachment?.name ?? '',
     approvedOn: rec.tnd_approvedon as string | undefined, createdOn: new Date().toISOString(),
+    reviewComment: '', modifiedBy: '',
   }
 }
 
-/** Biomedical approval of a pending evidence row. Returns the approval time (Approved On). */
-export async function approvePrice(id: string): Promise<string> {
-  const approvedOn = new Date().toISOString()
-  unwrap(await Tnd_pricemastersService.update(id, asRec({ tnd_status: PRICE_STATUS.Approved, tnd_approvedon: approvedOn })), 'Approve price')
-  return approvedOn
+export const REJECT_COMMENT_MSG = 'Enter a comment explaining why the price is rejected'
+
+/** Biomedical review of a pending evidence row: Approve (comment optional) or Reject (comment required). */
+export async function reviewPrice(id: string, decision: 'approve' | 'reject', comment: string): Promise<{ status: number; approvedOn?: string; reviewComment: string; modifiedOn: string }> {
+  const note = comment.trim()
+  if (decision === 'reject' && !note) throw new Error(REJECT_COMMENT_MSG)
+  const now = new Date().toISOString()
+  const status = decision === 'approve' ? PRICE_STATUS.Approved : PRICE_STATUS.Rejected
+  const rec: Row = { tnd_status: status, tnd_reviewcomment: note || null }
+  if (decision === 'approve') rec.tnd_approvedon = now
+  unwrap(await Tnd_pricemastersService.update(id, asRec(rec)), decision === 'approve' ? 'Approve price' : 'Reject price')
+  return { status, approvedOn: decision === 'approve' ? now : undefined, reviewComment: note, modifiedOn: now }
 }

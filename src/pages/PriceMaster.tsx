@@ -1,7 +1,7 @@
 // Price Master: FR-08 (#84138) Update Reference Equipment Price, FR-09 (#84139) Bulk Import Approved Price List.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Boxes, Check, Clock, Download, FileUp, History, Hourglass, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload,
+  Boxes, Check, Clock, Download, FileUp, History, Hourglass, MessageSquare, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload, X,
 } from 'lucide-react'
 import { listDepartmentMasters } from '../data/repo'
 import { useProjects } from '../data/projectStore'
@@ -11,7 +11,7 @@ import {
   Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
 } from '../data/choices'
 import {
-  MAX_ATTACHMENT_BYTES, approvePrice, approvedAt, createPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
+  MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
   type OfferRef, type PriceRecord,
 } from '../data/prices'
 import { TEMPLATE_CSV, importValidRows, parseCsv, validateRows, type ImportRow } from '../data/priceImport'
@@ -109,13 +109,14 @@ export function PriceMaster() {
   const open = (p: 'add' | 'import', refId?: string) => { setFixedRef(refId); setPanel(p); setPanelKey((k) => k + 1) }
   const history = allRows?.find((r) => r.ref.id === historyRef)
 
-  const onApprove = async (p: PriceRecord) => {
+  /** Throws on failure so the History drawer can keep the comment and show the error. */
+  const onReview = async (p: PriceRecord, decision: 'approve' | 'reject', comment: string) => {
     setApproving(p.id)
     try {
-      const approvedOn = await approvePrice(p.id)
-      setPrices((list) => (list ?? []).map((x) => (x.id === p.id ? { ...x, status: PRICE_STATUS.Approved, approvedOn } : x)))
-      toast('Price approved')
-    } catch (e) { toast(errText(e)) } finally { setApproving(undefined) }
+      const res = await reviewPrice(p.id, decision, comment)
+      setPrices((list) => (list ?? []).map((x) => (x.id === p.id ? { ...x, ...res } : x)))
+      toast(decision === 'approve' ? 'Price approved' : 'Price rejected')
+    } finally { setApproving(undefined) }
   }
 
   return (
@@ -243,7 +244,7 @@ export function PriceMaster() {
         onClose={() => setPanel(undefined)}
         onImported={(list) => setPrices((l) => [...list, ...(l ?? [])])}
       />
-      <HistoryDrawer row={history} approving={approving} onApprove={(p) => void onApprove(p)} onClose={() => setHistoryRef(undefined)}
+      <HistoryDrawer key={historyRef ?? 'none'} row={history} approving={approving} onReview={onReview} onClose={() => setHistoryRef(undefined)}
         onUpdate={() => { const id = historyRef; setHistoryRef(undefined); open('add', id) }} />
       {toastNode}
     </div>
@@ -262,10 +263,22 @@ function PmKpi({ icon, tone, label: title, value, sub }: { icon: ReactNode; tone
 
 /* ---------- price history for one equipment ---------- */
 
-function HistoryDrawer({ row, approving, onApprove, onClose, onUpdate }: {
-  row?: EquipmentRow; approving?: string; onApprove: (p: PriceRecord) => void; onClose: () => void; onUpdate: () => void
+const STATUS_TONE: Record<number, Tone> = { [PRICE_STATUS.Approved]: 'ok', [PRICE_STATUS.Pending]: 'warn', [PRICE_STATUS.Rejected]: 'bad' }
+
+function HistoryDrawer({ row, approving, onReview, onClose, onUpdate }: {
+  row?: EquipmentRow; approving?: string
+  onReview: (p: PriceRecord, decision: 'approve' | 'reject', comment: string) => Promise<void>
+  onClose: () => void; onUpdate: () => void
 }) {
   const fmtAt = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+  const [comments, setComments] = useState<Record<string, string>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const review = async (p: PriceRecord, decision: 'approve' | 'reject') => {
+    const comment = comments[p.id] ?? ''
+    if (decision === 'reject' && !comment.trim()) { setErrors((e) => ({ ...e, [p.id]: REJECT_COMMENT_MSG })); return }
+    setErrors((e) => ({ ...e, [p.id]: '' }))
+    try { await onReview(p, decision, comment) } catch (ex) { setErrors((e) => ({ ...e, [p.id]: errText(ex) })) }
+  }
   return (
     <Drawer open={!!row} title={row ? `Price History · ${row.ref.name}` : 'Price History'} icon={<History />} onClose={onClose} footer={<>
       <button className="btn" type="button" onClick={onClose}>Close</button>
@@ -278,12 +291,15 @@ function HistoryDrawer({ row, approving, onApprove, onClose, onUpdate }: {
             {row.records.map((p) => {
               const used = p.id === row.latest?.id
               const approved = p.status === PRICE_STATUS.Approved
+              const rejected = p.status === PRICE_STATUS.Rejected
+              const pending = p.status === PRICE_STATUS.Pending
+              const busy = approving === p.id
               return (
-                <li key={p.id} className={used ? 'used' : ''}>
+                <li key={p.id} className={used ? 'used' : rejected ? 'rejected' : ''}>
                   <div className="pm-history-head">
                     <b>{money(p.landed, p.currency)}</b>
                     <span className="cell-sub">{p.priceDate}</span>
-                    <StatusPill tone={approved ? 'ok' : 'warn'}>{label(PriceStatus, p.status)}</StatusPill>
+                    <StatusPill tone={STATUS_TONE[p.status ?? -1] ?? 'none'}>{label(PriceStatus, p.status)}</StatusPill>
                     {used && <span className="cell-sub in-use"><Star size={11} /> Used by Budget</span>}
                   </div>
                   <div className="cell-sub">
@@ -295,9 +311,22 @@ function HistoryDrawer({ row, approving, onApprove, onClose, onUpdate }: {
                       Unit {money(p.unitPrice, p.currency)} + shipping {money(p.shipping)} + customs {money(p.customs)} + installation {money(p.installation)} + VAT {money(p.vat)}
                     </div>
                   ) : null}
-                  <div className="cell-sub">{approved ? `Approved ${fmtAt(approvedAt(p))}` : `Recorded ${fmtAt(p.createdOn)}`}</div>
-                  {!approved && (
-                    <div><button className="btn btn-ghost" onClick={() => onApprove(p)} disabled={approving === p.id}><Check /> {approving === p.id ? 'Approving…' : 'Approve'}</button></div>
+                  <div className="cell-sub">
+                    {approved ? `Approved ${fmtAt(approvedAt(p))}` : rejected ? `Rejected ${fmtAt(p.modifiedOn)}` : `Recorded ${fmtAt(p.createdOn)}`}
+                    {(approved || rejected) && p.modifiedBy && ` · by ${p.modifiedBy}`}
+                  </div>
+                  {p.reviewComment && <div className="pm-comment"><MessageSquare size={12} /> {p.reviewComment}</div>}
+                  {pending && (
+                    <div className="pm-review">
+                      <textarea className="input" rows={2} maxLength={2000} placeholder="Comment (required to reject)" value={comments[p.id] ?? ''} disabled={busy}
+                        onChange={(e) => { const v = e.target.value; setComments((c) => ({ ...c, [p.id]: v })); setErrors((x) => ({ ...x, [p.id]: '' })) }}
+                        aria-label={`Review comment for the ${p.priceDate} price`} />
+                      <div className="pm-review-actions">
+                        <button className="btn btn-primary" onClick={() => void review(p, 'approve')} disabled={busy}><Check /> {busy ? 'Saving…' : 'Approve'}</button>
+                        <button className="btn btn-danger-ghost" onClick={() => void review(p, 'reject')} disabled={busy}><X /> Reject</button>
+                      </div>
+                      {errors[p.id] && <div className="form-error" role="alert">{errors[p.id]}</div>}
+                    </div>
                   )}
                 </li>
               )

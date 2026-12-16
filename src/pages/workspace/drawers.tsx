@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Boxes, Building, Check, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench } from 'lucide-react'
+import { Boxes, Building, Check, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench, X } from 'lucide-react'
 import { listDepartmentMasters } from '../../data/repo'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
@@ -67,11 +67,118 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
 
 /* ---------- FR-04b: add / edit room ---------- */
 
-export function RoomDrawer({ open, room, department, onClose, onSave }: {
-  open: boolean; room?: Room; department?: ProjectDepartment; onClose: () => void
+export function RoomDrawer({ open, room, department, existingRooms, onClose, onSave, onAdd, onAddDone }: {
+  open: boolean; room?: Room; department?: ProjectDepartment; existingRooms: Room[]; onClose: () => void
+  /** Edit mode: saves the one room. */
   onSave: (input: RoomInput) => Promise<void>
+  /** Add mode: creates one room; called once per row, in order. */
+  onAdd: (input: RoomInput) => Promise<Room>
+  /** Add mode: every row was created. */
+  onAddDone: (created: Room[]) => void
 }) {
-  const init = () => ({ mark: room?.roomMark ?? '', spot: room?.remarkableSpot ?? '', beds: room ? String(room.beds) : '0' })
+  if (!room) return <AddRoomsDrawer open={open} department={department} existingRooms={existingRooms} onClose={onClose} onAdd={onAdd} onDone={onAddDone} />
+  return <EditRoomDrawer open={open} room={room} onClose={onClose} onSave={onSave} />
+}
+
+type RoomRow = { key: number; mark: string; beds: string; spot: string }
+
+/** "ICU-201" → "ICU-202", "R9" → "R10", "Store" → "" (no number to continue). */
+const nextMark = (mark: string) => {
+  const m = mark.trim().match(/^(.*?)(\d+)$/)
+  if (!m) return ''
+  const n = String(Number(m[2]) + 1)
+  return m[1] + n.padStart(m[2].length, '0')
+}
+
+/** Several rooms in one go: one row per room; Save creates them all. */
+function AddRoomsDrawer({ open, department, existingRooms, onClose, onAdd, onDone }: {
+  open: boolean; department?: ProjectDepartment; existingRooms: Room[]; onClose: () => void
+  onAdd: (input: RoomInput) => Promise<Room>; onDone: (created: Room[]) => void
+}) {
+  const [rows, setRows] = useState<RoomRow[]>([{ key: 0, mark: '', beds: '0', spot: '' }])
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [nextKey, setNextKey] = useState(1)
+  const close = () => { if (busy) return; setErr(undefined); onClose() }
+  const setRow = (key: number, k: 'mark' | 'beds' | 'spot', v: string) => { setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [k]: v } : r))); setErr(undefined) }
+  const addRow = () => {
+    const last = rows[rows.length - 1]
+    // Continue the numbering and copy the bed count, so a run of similar rooms is quick to enter.
+    setRows((rs) => [...rs, { key: nextKey, mark: last ? nextMark(last.mark) : '', beds: last?.beds ?? '0', spot: '' }])
+    setNextKey((k) => k + 1)
+    setErr(undefined)
+  }
+  const removeRow = (key: number) => { setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.key !== key) : rs)); setErr(undefined) }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const filled = rows.filter((r) => r.mark.trim() || r.spot.trim())
+    if (!filled.length) { setErr('Enter a room mark to continue'); return }
+    const taken = new Set(existingRooms.filter((r) => r.projectDepartmentId === department?.id).map((r) => r.roomMark.trim().toLowerCase()))
+    const seen = new Set<string>()
+    for (const r of filled) {
+      const label = `Row ${rows.indexOf(r) + 1}`
+      const mark = r.mark.trim()
+      if (!mark) { setErr(`${label}: enter a room mark`); return }
+      const beds = Number(r.beds)
+      if (r.beds.trim() === '' || !Number.isInteger(beds) || beds < 0 || beds > MAX_BEDS) { setErr(`${label} (${mark}): bed count must be between 0 and 300`); return } // AC-02/03
+      const k = mark.toLowerCase()
+      if (taken.has(k)) { setErr(`${mark} already exists in ${department?.departmentName ?? 'this department'}`); return }
+      if (seen.has(k)) { setErr(`${mark} is entered twice`); return }
+      seen.add(k)
+    }
+    setBusy(true)
+    const created: Room[] = []
+    try {
+      for (const r of filled) {
+        created.push(await onAdd({ roomMark: r.mark, remarkableSpot: r.spot, beds: Number(r.beds) }))
+        // Drop the saved row at once, so a failure further down never re-creates it on retry.
+        setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : rs))
+      }
+      onDone(created)
+    } catch (ex) {
+      setErr(`${created.length ? `${created.length} room${created.length === 1 ? '' : 's'} saved. ` : ''}${errText(ex)}`)
+    } finally { setBusy(false) }
+  }
+
+  const count = rows.filter((r) => r.mark.trim()).length
+  return (
+    <Drawer open={open} title={`Add Rooms${department ? ` to ${department.departmentName}` : ''}`} icon={<DoorOpen />} onClose={close} footer={<>
+      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="room-form" disabled={busy}>
+        {busy ? 'Saving…' : count > 1 ? `Save ${count} Rooms` : 'Save'}
+      </button>
+    </>}>
+      <form id="room-form" className="form-grid" onSubmit={submit} noValidate>
+        <div className="field-hint">Add one row per room. Bed count is 0 to 300; Per-Bed equipment quantities follow it.</div>
+        <div className="room-rows">
+          <div className="room-row head" aria-hidden="true">
+            <span>Room Mark *</span><span>Beds *</span><span>Remarkable Spot</span><span />
+          </div>
+          {rows.map((r, i) => (
+            <div className="room-row" key={r.key}>
+              <input className="input" value={r.mark} onChange={(e) => setRow(r.key, 'mark', e.target.value)} maxLength={100}
+                placeholder={i === 0 ? 'ICU-201' : ''} aria-label={`Room ${i + 1} mark`} autoFocus={i === rows.length - 1} disabled={busy} />
+              <input className="input" type="number" min={0} max={MAX_BEDS} step={1} value={r.beds} onChange={(e) => setRow(r.key, 'beds', e.target.value)}
+                aria-label={`Room ${i + 1} beds`} disabled={busy} />
+              <input className="input" value={r.spot} onChange={(e) => setRow(r.key, 'spot', e.target.value)} maxLength={200}
+                aria-label={`Room ${i + 1} remarkable spot`} disabled={busy} />
+              <button type="button" className="btn btn-ghost icon-btn" onClick={() => removeRow(r.key)} disabled={busy || rows.length === 1}
+                aria-label={`Remove room ${i + 1}`} title="Remove row"><X /></button>
+            </div>
+          ))}
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={addRow} disabled={busy} style={{ justifySelf: 'start' }}><Plus /> Add another room</button>
+        {err && <div className="form-error" role="alert">{err}</div>}
+      </form>
+    </Drawer>
+  )
+}
+
+function EditRoomDrawer({ open, room, onClose, onSave }: {
+  open: boolean; room: Room; onClose: () => void; onSave: (input: RoomInput) => Promise<void>
+}) {
+  const init = () => ({ mark: room.roomMark, spot: room.remarkableSpot, beds: String(room.beds) })
   const [f, setF] = useState(init)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -88,7 +195,7 @@ export function RoomDrawer({ open, room, department, onClose, onSave }: {
   }
 
   return (
-    <Drawer open={open} title={room ? `Edit Room ${room.roomMark}` : `Add Room${department ? ` to ${department.departmentName}` : ''}`} icon={<DoorOpen />} onClose={close} footer={<>
+    <Drawer open={open} title={`Edit Room ${room.roomMark}`} icon={<DoorOpen />} onClose={close} footer={<>
       <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
       <button className="btn btn-primary" type="submit" form="room-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
     </>}>
@@ -102,7 +209,7 @@ export function RoomDrawer({ open, room, department, onClose, onSave }: {
         <Field label="Remarkable Spot">
           <input className="input" value={f.spot} onChange={(e) => set('spot', e.target.value)} maxLength={200} />
         </Field>
-        {room && Number(f.beds) !== room.beds && (
+        {Number(f.beds) !== room.beds && (
           <div className="field-hint">Per-Bed lines in this room will recalculate when you save.</div>
         )}
         {err && <div className="form-error" role="alert">{err}</div>}

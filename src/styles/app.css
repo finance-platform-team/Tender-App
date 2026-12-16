@@ -304,6 +304,12 @@ table.data .r { text-align: right; font-variant-numeric: tabular-nums; }
 .form-error { background: var(--badbg); color: var(--bad); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
 .form-grid { display: flex; flex-direction: column; gap: 16px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* Add Rooms: one row per room */
+.room-rows { display: flex; flex-direction: column; gap: 8px; }
+.room-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 80px minmax(0, 1.4fr) 40px; gap: 8px; align-items: center; }
+.room-row.head { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.room-row .icon-btn { border-color: transparent; background: transparent; }
+.room-row .icon-btn:disabled { opacity: .35; cursor: default; }
 
 .input, .select, .textarea {
   width: 100%; min-height: 36px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);

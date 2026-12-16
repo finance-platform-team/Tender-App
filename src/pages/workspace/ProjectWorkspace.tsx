@@ -85,19 +85,25 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   }
 
   const onSaveRoom = async (input: { roomMark: string; remarkableSpot: string; beds: number }) => {
-    if (panel === 'room-edit' && room) {
-      const res = await updateRoom(room, input, tree.lines)
-      const changed = new Map(res.lines.map((l) => [l.id, l]))
-      setTree((t) => ({ ...t, rooms: t.rooms.map((r) => (r.id === room.id ? res.room : r)), lines: t.lines.map((l) => changed.get(l.id) ?? l) }))
-      close()
-      toast(res.lines.length ? `Room saved · ${res.lines.length} Per-Bed line${res.lines.length === 1 ? '' : 's'} recalculated` : 'Room saved')
-    } else if (dept) {
-      const r = await addRoom(dept.id, input)
-      setTree((t) => ({ ...t, rooms: [...t.rooms, r] }))
-      setSel({ kind: 'room', id: r.id })
-      close()
-      toast('Room added')
-    }
+    if (!room) return
+    const res = await updateRoom(room, input, tree.lines)
+    const changed = new Map(res.lines.map((l) => [l.id, l]))
+    setTree((t) => ({ ...t, rooms: t.rooms.map((r) => (r.id === room.id ? res.room : r)), lines: t.lines.map((l) => changed.get(l.id) ?? l) }))
+    close()
+    toast(res.lines.length ? `Room saved · ${res.lines.length} Per-Bed line${res.lines.length === 1 ? '' : 's'} recalculated` : 'Room saved')
+  }
+
+  // Add mode creates one room per row; each lands in the tree as soon as it is saved.
+  const onAddRoom = async (input: { roomMark: string; remarkableSpot: string; beds: number }) => {
+    if (!dept) throw new Error('Select a department first')
+    const r = await addRoom(dept.id, input)
+    setTree((t) => ({ ...t, rooms: [...t.rooms, r] }))
+    return r
+  }
+  const onRoomsAdded = (created: Room[]) => {
+    if (created.length === 1) setSel({ kind: 'room', id: created[0].id })
+    close()
+    toast(created.length === 1 ? 'Room added' : `${created.length} rooms added`)
   }
 
   const pickedIds = picked.roomId === room?.id ? picked.ids : new Set<string>()
@@ -307,7 +313,8 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
       <DepartmentDrawer key={`d${panelKey}`} open={panel === 'dept'} existing={tree.departments} onClose={close} onSave={onAddDept} />
       <RoomDrawer
         key={`r${panelKey}`} open={panel === 'room-new' || panel === 'room-edit'}
-        room={panel === 'room-edit' ? room : undefined} department={dept} onClose={close} onSave={onSaveRoom}
+        room={panel === 'room-edit' ? room : undefined} department={dept} existingRooms={tree.rooms} onClose={close}
+        onSave={onSaveRoom} onAdd={onAddRoom} onAddDone={onRoomsAdded}
       />
       <StandardDrawer key={`s${panelKey}`}
         open={panel === 'standard'} room={room} department={dept} lines={tree.lines} onClose={close}

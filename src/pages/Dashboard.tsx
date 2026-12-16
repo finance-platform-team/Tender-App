@@ -1,7 +1,8 @@
 // FR-02 / #84134 — View Project Command Center Dashboard.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowRight, Boxes, Building, CircleCheck, CircleDashed, DoorOpen, FileStack, Hospital, Info, Plus, RefreshCw, ShieldCheck,
+  ArrowRight, BadgeCheck, Boxes, Building, Check, CircleCheck, CircleDashed, DoorOpen, FileStack, Hash, Hospital, Info, Layers, Lock, MapPin, Plus,
+  RefreshCw, ShieldCheck,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
@@ -83,32 +84,70 @@ export function Dashboard({ onNavigate }: Props) {
   const approved = project.approvalStatus === APPROVAL.Approved
   const intakeTone: Tone = approved ? 'ok' : project.approvalStatus === APPROVAL.Returned ? 'bad' : project.approvalStatus == null ? 'none' : 'warn'
   const planningTone: Tone = stats.active.length ? 'ok' : tree.departments.length ? 'warn' : 'none'
-  const n = (v: number) => (treeLoading ? '…' : v.toLocaleString())
+  const pricingTone: Tone = !budget || !stats.active.length ? 'none' : budget.exceptions ? 'warn' : 'ok'
+  const offersTone: Tone = !offerStats?.total ? 'none' : offerStats.pending || offerStats.clarification ? 'warn' : 'ok'
+  // Readiness = share of planned lines that trace to a governed reference AND an approved price.
+  const readiness = stats.active.length ? Math.round(((stats.active.length - stats.unresolved.length) / stats.active.length) * 100) : 0
+  const cur = budget?.currency != null ? Currency[budget.currency] : ''
+  const tones = [intakeTone, planningTone, pricingTone, offersTone]
+  const leadingDone = tones.findIndex((t) => t !== 'ok') === -1 ? tones.length : tones.findIndex((t) => t !== 'ok')
+  const chips: { icon: ReactNode; text: string }[] = [
+    { icon: <Hash />, text: project.code },
+    { icon: <Hospital />, text: project.hospital },
+    { icon: <MapPin />, text: label(Country, project.country) },
+    { icon: <Layers />, text: label(ProjectType, project.projectType) },
+    { icon: <BadgeCheck />, text: label(ApprovalStatus, project.approvalStatus) },
+  ].filter((c) => c.text)
 
   return (
     <div className="page">
-      <Head project={project.name} sub={[project.code, project.hospital, label(Country, project.country), label(ProjectType, project.projectType)].filter(Boolean).join(' · ')}>
-        <button className="btn" onClick={reloadTree} disabled={treeLoading}><RefreshCw className={treeLoading ? 'spin' : undefined} /> Refresh</button>
-      </Head>
+      {/* Hero: who, how ready, how much */}
+      <section className="hero" aria-label="Project overview">
+        <div style={{ minWidth: 0 }}>
+          <div className="hero-eyebrow"><span className="live" aria-hidden="true" /> Project command center</div>
+          <h1 className="hero-title">{project.name}</h1>
+          <div className="hero-chips">{chips.map((c) => <span key={c.text} className="hero-chip">{c.icon}{c.text}</span>)}</div>
+          <div className="hero-actions">
+            <button className="btn btn-light" onClick={() => onNavigate('workspace')}>Open Project Workspace <ArrowRight /></button>
+            <button className="btn" onClick={reloadTree} disabled={treeLoading}><RefreshCw className={treeLoading ? 'spin' : undefined} /> Refresh</button>
+          </div>
+        </div>
+        <Ring pct={treeLoading ? 0 : readiness} label="Chain ready" />
+        <div className="hero-budget">
+          <div>
+            <div className="hero-stat-label">Required total</div>
+            <div className="hero-stat-value">{cur && <span className="cur">{cur}</span>}{budget ? <CountUp value={budget.requiredTotal} /> : '—'}</div>
+          </div>
+          <div className="hero-mini">
+            <div><b><CountUp value={budget?.priced ?? 0} /></b><span>Priced lines</span></div>
+            <div><b><CountUp value={budget?.exceptions ?? 0} /></b><span>Exceptions</span></div>
+            <div><b><CountUp value={stats.beds} /></b><span>Beds</span></div>
+          </div>
+          {project.priceLockDate && (
+            <div className="hero-lock"><Lock /> Prices frozen {new Date(project.priceLockDate).toLocaleDateString('en-GB', { dateStyle: 'medium' })}</div>
+          )}
+        </div>
+      </section>
 
       {error && <div className="form-error" role="alert">Couldn't load data from Dataverse. {error}</div>}
 
       {/* AC-01: structure counts */}
       <div className="kpis">
-        <CountCard icon={<Building />} label="Department Count" value={n(tree.departments.length)} onClick={() => onNavigate('workspace')} />
-        <CountCard icon={<DoorOpen />} label="Room Count" value={n(tree.rooms.length)} ctx={treeLoading ? undefined : `${stats.beds.toLocaleString()} beds`} onClick={() => onNavigate('workspace')} />
+        <CountCard icon={<Building />} label="Departments" value={tree.departments.length} loading={treeLoading} ctx="Planned in this project" onClick={() => onNavigate('workspace')} />
+        <CountCard icon={<DoorOpen />} label="Rooms" value={tree.rooms.length} loading={treeLoading} ctx={treeLoading ? undefined : `${stats.beds.toLocaleString()} beds`} onClick={() => onNavigate('workspace')} />
         <CountCard
-          icon={<Boxes />} label="Equipment Line Count" value={n(stats.active.length)}
-          ctx={!treeLoading && tree.lines.length > stats.active.length ? `${tree.lines.length - stats.active.length} removed by Clear Room` : undefined}
+          icon={<Boxes />} label="Equipment Lines" value={stats.active.length} loading={treeLoading}
+          ctx={!treeLoading && tree.lines.length > stats.active.length ? `${tree.lines.length - stats.active.length} removed by Clear Room` : `${stats.linked} linked to a governed reference`}
           onClick={() => onNavigate('workspace')}
         />
-        <CountCard icon={<FileStack />} label="Source Files" value={n(tree.sourceFiles.length)} ctx={project.designRevision ? `Revision ${project.designRevision}` : 'No revision yet'} onClick={() => onNavigate('intake')} />
+        <CountCard icon={<FileStack />} label="Source Files" value={tree.sourceFiles.length} loading={treeLoading} ctx={project.designRevision ? `Revision ${project.designRevision}` : 'No revision yet'} onClick={() => onNavigate('intake')} />
       </div>
 
-      {/* AC-04: tender-cycle stage cards, one click into each stage */}
-      <section>
+      {/* AC-04: tender-cycle stages, one click into each stage */}
+      <section aria-label="Tender cycle">
         <h2 className="section-title">Tender cycle</h2>
-        <div className="stage-grid">
+        <div className="stepper">
+          <div className="stepper-track" aria-hidden="true"><div className="stepper-fill" style={{ width: `${(Math.min(leadingDone, 3) / 3) * 100}%` }} /></div>
           <StageCard
             n={1} page="intake" title="Design Intake" onNavigate={onNavigate} tone={intakeTone}
             status={label(ApprovalStatus, project.approvalStatus) || 'No approval status'}
@@ -120,14 +159,12 @@ export function Dashboard({ onNavigate }: Props) {
             detail={`${tree.departments.length} departments · ${tree.rooms.length} rooms · ${stats.active.length} lines`}
           />
           <StageCard
-            n={3} page="budget" title="Pricing & Budget" onNavigate={onNavigate}
-            tone={!budget || !stats.active.length ? 'none' : budget.exceptions ? 'warn' : 'ok'}
+            n={3} page="budget" title="Pricing & Budget" onNavigate={onNavigate} tone={pricingTone}
             status={!budget ? 'Loading…' : !stats.active.length ? 'Nothing to price yet' : budget.exceptions ? `${budget.exceptions} line${budget.exceptions === 1 ? '' : 's'} missing a price` : 'All lines priced'}
-            detail={budget ? `Required Total ${budget.currency != null ? `${Currency[budget.currency]} ` : ''}${budget.requiredTotal.toLocaleString('en-US')}` : ''}
+            detail={budget ? `Required Total ${cur ? `${cur} ` : ''}${budget.requiredTotal.toLocaleString('en-US')}` : ''}
           />
           <StageCard
-            n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate}
-            tone={!offerStats?.total ? 'none' : offerStats.pending || offerStats.clarification ? 'warn' : 'ok'}
+            n={4} page="offers" title="Offers & Evaluation" onNavigate={onNavigate} tone={offersTone}
             status={!offerStats ? 'Loading…' : !offerStats.total ? 'No offers yet'
               : offerStats.pending || offerStats.clarification
                 ? [offerStats.pending && `${offerStats.pending} pending Biomedical evaluation`, offerStats.clarification && `${offerStats.clarification} pending clarification`].filter(Boolean).join(' · ')
@@ -151,9 +188,13 @@ export function Dashboard({ onNavigate }: Props) {
         </div>
 
         <div className="chain">
-          <ChainStep done={approved} label="Approved design source" detail={label(ApprovalStatus, project.approvalStatus) || 'No approval status'} />
-          <ChainStep done={stats.active.length > 0 && !stats.unresolved.length} label="Governed reference" detail={stats.active.length ? `${stats.linked} of ${stats.active.length} lines linked` : 'No lines yet'} />
-          <ChainStep done={stats.active.length > 0 && stats.priced === stats.active.length} label="Approved price" detail={!prices ? 'Checking…' : stats.active.length ? `${stats.priced} of ${stats.active.length} lines priced` : 'No lines yet'} />
+          <ChainStep done={approved} label="Approved design source" detail={label(ApprovalStatus, project.approvalStatus) || 'No approval status'} pct={approved ? 100 : 0} />
+          <ChainStep done={stats.active.length > 0 && stats.linked === stats.active.length} label="Governed reference"
+            detail={stats.active.length ? `${stats.linked} of ${stats.active.length} lines linked` : 'No lines yet'}
+            pct={stats.active.length ? (stats.linked / stats.active.length) * 100 : 0} />
+          <ChainStep done={stats.active.length > 0 && stats.priced === stats.active.length} label="Approved price"
+            detail={!prices ? 'Checking…' : stats.active.length ? `${stats.priced} of ${stats.active.length} lines priced` : 'No lines yet'}
+            pct={stats.active.length ? (stats.priced / stats.active.length) * 100 : 0} />
         </div>
 
         {stats.unresolved.length > 0 && (
@@ -201,11 +242,60 @@ function Head({ project, sub, children }: { project?: string; sub?: string; chil
   )
 }
 
-function CountCard({ icon, label, value, ctx, onClick }: { icon: ReactNode; label: string; value: string; ctx?: string; onClick: () => void }) {
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+/** Counts up to the value (ease-out, ~0.9 s); jumps straight there when motion is reduced. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0)
+  const from = useRef(0)
+  useEffect(() => {
+    const duration = reducedMotion() ? 0 : 900
+    const start = performance.now()
+    const a = from.current
+    let raf = 0
+    const tick = (t: number) => {
+      const k = duration ? Math.min(1, (t - start) / duration) : 1
+      const v = a + (value - a) * (1 - Math.pow(1 - k, 3))
+      setShown(v)
+      if (k < 1) raf = requestAnimationFrame(tick)
+      else from.current = value
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return <span className="count-up">{Math.round(shown).toLocaleString('en-US')}</span>
+}
+
+/** Readiness donut; the arc grows in after mount. */
+function Ring({ pct, label: text }: { pct: number; label: string }) {
+  const r = 64
+  const c = 2 * Math.PI * r
+  const [p, setP] = useState(0)
+  useEffect(() => { const id = requestAnimationFrame(() => setP(pct)); return () => cancelAnimationFrame(id) }, [pct])
+  return (
+    <div className="ring" role="img" aria-label={`${pct}% of planned lines are ${text.toLowerCase()}`}>
+      <svg viewBox="0 0 156 156" aria-hidden="true">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#a7f3d0" /><stop offset="100%" stopColor="#34d399" />
+          </linearGradient>
+        </defs>
+        <circle className="ring-track" cx="78" cy="78" r={r} fill="none" strokeWidth="12" />
+        <circle className="ring-bar" cx="78" cy="78" r={r} fill="none" strokeWidth="12" strokeDasharray={c} strokeDashoffset={c * (1 - p / 100)} />
+      </svg>
+      <div className="ring-center">
+        <div className="ring-value"><CountUp value={pct} /><small>%</small></div>
+        <div className="ring-label">{text}</div>
+      </div>
+    </div>
+  )
+}
+
+function CountCard({ icon, label, value, loading, ctx, onClick }: { icon: ReactNode; label: string; value: number; loading: boolean; ctx?: string; onClick: () => void }) {
   return (
     <button className="kpi" onClick={onClick}>
       <div className="kpi-top"><span className="kpi-icon tint-accent">{icon}</span><span className="kpi-label">{label}</span></div>
-      <div className="kpi-value">{value}</div>
+      <div className="kpi-value">{loading ? '…' : <CountUp value={value} />}</div>
       {ctx && <div className="kpi-ctx">{ctx}</div>}
     </button>
   )
@@ -214,27 +304,29 @@ function CountCard({ icon, label, value, ctx, onClick }: { icon: ReactNode; labe
 function StageCard({ n, page, title, status, detail, tone, onNavigate }: {
   n: number; page: PageId; title: string; status: string; detail: string; tone: Tone; onNavigate: (p: PageId) => void
 }) {
+  const state = tone === 'ok' ? 'done' : tone === 'warn' || tone === 'bad' ? 'active' : ''
   return (
-    <button className="stage-card" onClick={() => onNavigate(page)} aria-label={`${title}: ${status}. Open ${title}`}>
-      <div className="stage-top">
-        <span className="stage-n">{n}</span>
-        <span className="stage-icon">{PAGE_ICONS[page]}</span>
-        <ArrowRight className="stage-go" />
-      </div>
-      <div className="stage-title">{title}</div>
+    <button className={`step ${state}`} onClick={() => onNavigate(page)} aria-label={`Step ${n}, ${title}: ${status}. Open ${title}`}>
+      <span className="step-badge">{state === 'done' ? <Check /> : n}</span>
+      <span className="step-icon">{PAGE_ICONS[page]}</span>
+      <span className="step-title">{title}</span>
       <StatusPill tone={tone}>{status}</StatusPill>
-      <div className="stage-detail">{detail}</div>
+      <span className="step-detail">{detail}</span>
+      <span className="step-go">Open <ArrowRight /></span>
     </button>
   )
 }
 
-function ChainStep({ done, pending, label, detail }: { done?: boolean; pending?: boolean; label: string; detail: string }) {
+function ChainStep({ done, pending, label, detail, pct }: { done?: boolean; pending?: boolean; label: string; detail: string; pct: number }) {
+  const [w, setW] = useState(0)
+  useEffect(() => { const id = requestAnimationFrame(() => setW(pct)); return () => cancelAnimationFrame(id) }, [pct])
   return (
     <div className={`chain-step${done ? ' done' : ''}${pending ? ' pending' : ''}`}>
       {done ? <CircleCheck /> : <CircleDashed />}
       <div>
         <div className="chain-label">{label}</div>
         <div className="cell-sub">{detail}</div>
+        <div className="chain-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={label}><span style={{ width: `${w}%` }} /></div>
       </div>
     </div>
   )

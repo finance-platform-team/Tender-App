@@ -3,6 +3,7 @@ import {
   ArrowUpDown, Check, ChevronRight, ChevronUp, ChevronsUpDown, CornerDownLeft, Hospital, LogOut, Menu, Moon, Search, Sun,
 } from 'lucide-react'
 import type { Theme } from '../theme'
+import { originOf, type Origin } from '../themeTransition'
 import { SCREENS, screen, type PageId } from '../screens'
 import { useProjects } from '../data/projectStore'
 import { PAGE_ICONS } from './pageIcons'
@@ -19,7 +20,7 @@ interface SidebarProps {
   onToggleCollapsed: () => void
   mobileOpen: boolean
   theme: Theme
-  onTheme: (t: Theme) => void
+  onTheme: (t: Theme, origin?: Origin) => void
   user: UserInfo
 }
 
@@ -56,9 +57,9 @@ export function Sidebar({ page, onNavigate, collapsed, onToggleCollapsed, mobile
       </nav>
 
       <div className="sidebar-foot">
-        <div className="theme-toggle" role="group" aria-label="Theme">
-          <button className={theme === 'light' ? 'on' : ''} onClick={() => onTheme('light')} aria-pressed={theme === 'light'} title="Light"><Sun /><span>Light</span></button>
-          <button className={theme === 'dark' ? 'on' : ''} onClick={() => onTheme('dark')} aria-pressed={theme === 'dark'} title="Dark"><Moon /><span>Dark</span></button>
+        <div className={`theme-toggle ${theme}`} role="group" aria-label="Theme">
+          <button className={theme === 'light' ? 'on' : ''} onClick={(e) => onTheme('light', originOf(e.currentTarget))} aria-pressed={theme === 'light'} title="Light"><Sun /><span>Light</span></button>
+          <button className={theme === 'dark' ? 'on' : ''} onClick={(e) => onTheme('dark', originOf(e.currentTarget))} aria-pressed={theme === 'dark'} title="Dark"><Moon /><span>Dark</span></button>
         </div>
         <div className="account" ref={acctRef}>
           <button className="account-card" onClick={() => setAcctOpen(!acctOpen)} aria-expanded={acctOpen}>
@@ -75,7 +76,7 @@ export function Sidebar({ page, onNavigate, collapsed, onToggleCollapsed, mobile
               <div className="dropdown-item" style={{ cursor: 'default' }}>
                 <span>{user.name}<span className="sub">{user.email || 'Signed in through Power Apps'}</span></span>
               </div>
-              <button className="dropdown-item" role="menuitem" onClick={() => { onTheme(theme === 'dark' ? 'light' : 'dark'); setAcctOpen(false) }}>
+              <button className="dropdown-item" role="menuitem" onClick={(e) => { onTheme(theme === 'dark' ? 'light' : 'dark', originOf(e.currentTarget)); setAcctOpen(false) }}>
                 {theme === 'dark' ? <Sun /> : <Moon />} Switch to {theme === 'dark' ? 'light' : 'dark'} theme
               </button>
               <button className="dropdown-item" role="menuitem" onClick={() => { window.open('https://make.powerapps.com', '_blank'); setAcctOpen(false) }}>

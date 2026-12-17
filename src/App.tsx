@@ -13,6 +13,7 @@ import { Reports } from './pages/Reports'
 import { ScreenPlaceholder } from './pages/ScreenPlaceholder'
 import { SCREENS, screen, type PageId } from './screens'
 import { readTheme, saveTheme, type Theme } from './theme'
+import { animateTheme, type Origin } from './themeTransition'
 
 const COLLAPSE_KEY = 'tender-app.sidebar-collapsed'
 const PAGE_KEY = 'tender-boq.page'
@@ -48,7 +49,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const changeTheme = useCallback((t: Theme) => { setTheme(t); saveTheme(t) }, [])
+  const changeTheme = useCallback((t: Theme, origin?: Origin) => {
+    if (t === theme) return
+    animateTheme(t, () => { setTheme(t); saveTheme(t) }, origin)
+  }, [theme])
   const toggleTheme = useCallback(() => changeTheme(theme === 'dark' ? 'light' : 'dark'), [theme, changeTheme])
   const navigate = useCallback((p: PageId) => { setPage(p); setMobileNav(false) }, [])
 

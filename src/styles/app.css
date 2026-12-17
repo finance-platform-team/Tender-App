@@ -723,3 +723,91 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 .btn-danger-ghost:hover { border-color: var(--bad); }
 .form-section { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; display: grid; gap: 4px; }
 .form-section .section-title { margin: 0; }
+
+/* ---------- Animated Light/Dark switch (src/themeTransition.ts) ---------- */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+
+.theme-fx { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
+.theme-fx .star {
+  position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #fff;
+  box-shadow: 0 0 calc(var(--s) * 2) rgba(255, 255, 255, .9), 0 0 calc(var(--s) * 5) rgba(170, 200, 255, .7); opacity: 0;
+  animation: fx-twinkle var(--t) ease-out var(--d) both;
+}
+.theme-fx .star.big::before, .theme-fx .star.big::after {
+  content: ''; position: absolute; left: 50%; top: 50%; background: rgba(220, 232, 255, .85); border-radius: 2px;
+  transform: translate(-50%, -50%);
+}
+.theme-fx .star.big::before { width: calc(var(--s) * 6); height: 1.5px; }
+.theme-fx .star.big::after { width: 1.5px; height: calc(var(--s) * 6); }
+@keyframes fx-twinkle {
+  0% { opacity: 0; transform: scale(.2); }
+  35% { opacity: 1; transform: scale(1.25); }
+  60% { opacity: .55; transform: scale(.9); }
+  100% { opacity: 0; transform: scale(.4); }
+}
+.theme-fx .moon {
+  position: absolute; left: var(--fx-x); top: var(--fx-y); width: 84px; height: 84px; margin: -42px 0 0 -42px;
+  border-radius: 50%; box-shadow: inset -22px -10px 0 0 #fff4cf, -6px -2px 50px 4px rgba(255, 240, 190, .35), 0 0 90px 30px rgba(170, 150, 255, .18);
+  animation: fx-moon 1.9s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes fx-moon {
+  0% { opacity: 0; transform: translate(0, 10px) rotate(-40deg) scale(.4); }
+  40% { opacity: 1; transform: translate(90px, -170px) rotate(0) scale(1); }
+  75% { opacity: 1; transform: translate(130px, -230px) rotate(8deg) scale(1); }
+  100% { opacity: 0; transform: translate(160px, -280px) rotate(15deg) scale(.9); }
+}
+.theme-fx .shoot {
+  position: absolute; left: -10%; width: 140px; height: 2px; border-radius: 2px; opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff);
+  filter: drop-shadow(0 0 6px rgba(200, 220, 255, .9));
+  transform: rotate(18deg); animation: fx-shoot 1s ease-in var(--d) both;
+}
+@keyframes fx-shoot {
+  0% { opacity: 0; transform: translate(0, 0) rotate(18deg); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(85vw, 28vw) rotate(18deg); }
+}
+.theme-fx .sun {
+  position: absolute; left: var(--fx-x); top: var(--fx-y); width: 64px; height: 64px; margin: -32px 0 0 -32px;
+  border-radius: 50%; background: radial-gradient(circle, #ffd76a 0 55%, #ffb547 100%);
+  box-shadow: 0 0 60px 20px rgba(255, 200, 90, .45);
+  animation: fx-sun 1.5s cubic-bezier(.22, 1, .36, 1) both;
+}
+.theme-fx .sun .ray {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 16px; margin: -8px 0 0 -2px; border-radius: 2px;
+  background: #ffc552; transform: rotate(var(--a)) translateY(-44px);
+  animation: fx-ray 1.5s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes fx-sun {
+  0% { opacity: 0; transform: scale(.2) rotate(0); }
+  35% { opacity: 1; transform: scale(1.15) rotate(60deg); }
+  100% { opacity: 0; transform: scale(2.2) rotate(140deg); }
+}
+@keyframes fx-ray {
+  0% { transform: rotate(var(--a)) translateY(-14px) scaleY(.2); }
+  40% { transform: rotate(var(--a)) translateY(-50px) scaleY(1.2); }
+  100% { transform: rotate(var(--a)) translateY(-78px) scaleY(.4); }
+}
+
+/* The toggle: a pill that slides to the chosen theme, and an icon that spins in. */
+.theme-toggle { position: relative; isolation: isolate; }
+.theme-toggle::before {
+  content: ''; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px);
+  border-radius: 8px; background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+  transition: transform .5s cubic-bezier(.65, 0, .35, 1);
+}
+.theme-toggle.dark::before { transform: translateX(100%); }
+.theme-toggle button.on { background: transparent; box-shadow: none; }
+.theme-toggle button.on svg { animation: fx-icon-in .6s cubic-bezier(.34, 1.56, .64, 1); }
+.theme-toggle.dark button.on svg { color: #c9b8ff; }
+.theme-toggle.light button.on svg { color: #f0a020; }
+@keyframes fx-icon-in { from { transform: rotate(-120deg) scale(.4); } to { transform: rotate(0) scale(1); } }
+.sidebar.collapsed .theme-toggle::before { left: 3px; right: 3px; width: auto; top: 3px; bottom: auto; height: calc(50% - 3px); }
+.sidebar.collapsed .theme-toggle.dark::before { transform: translateY(100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle::before { transition: none; }
+  .theme-toggle button.on svg { animation: none; }
+}

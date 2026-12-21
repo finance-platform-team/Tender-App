@@ -1,7 +1,7 @@
 // Offers & Evaluation: FR-11 (#84140) submit offer, FR-12a (#84763) mandatory gate, FR-12b (#81277) full evaluation & ranking.
 import { getContext } from '@microsoft/power-apps/app'
 import {
-  RolesService, SystemusersService, Tnd_evaluationcriterionsService, Tnd_offerevaluationscoresService, Tnd_offerevaluationsService, Tnd_offersService,
+  BusinessunitsService, RolesService, SystemusersService, Tnd_evaluationcriterionsService, Tnd_offerevaluationscoresService, Tnd_offerevaluationsService, Tnd_offersService,
   Tnd_pricemastersService,
 } from '../generated'
 import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
@@ -125,6 +125,13 @@ export interface Offer {
   techDocs?: number
   submittedByRole?: number
   status?: number
+  /** Project equipment offers: the project the line belongs to. */
+  projectId?: string
+  projectName: string
+  /** CAPEX offers: the business unit the replacement is for. */
+  businessUnitId?: string
+  businessUnitName: string
+  attachmentName: string
 }
 
 function toOffer(r: Row): Offer {
@@ -134,6 +141,8 @@ function toOffer(r: Row): Offer {
     supplier: str(r, 'tnd_supplier'), brand: str(r, 'tnd_brand'), model: str(r, 'tnd_model'), currency: toChoice(r.tnd_currency),
     quantity: num(r, 'tnd_quantityordered'), unitPrice: num(r, 'tnd_offerunitprice'), offerDate: str(r, 'tnd_offerdate').slice(0, 10),
     techDocs: toChoice(r.tnd_technicaldocumentsstatus), submittedByRole: toChoice(r.tnd_submittedbyrole), status: toChoice(r.tnd_status),
+    projectId: lookup(r, 'tnd_project'), projectName: str(r, 'tnd_projectname'),
+    businessUnitId: lookup(r, 'tnd_businessunit'), businessUnitName: str(r, 'tnd_businessunitname'), attachmentName: str(r, 'tnd_attachment_name'),
   }
 }
 
@@ -144,6 +153,10 @@ export async function listAllOffers(): Promise<Offer[]> {
 
 export interface OfferInput {
   offerFor: number
+  projectId?: string
+  projectName?: string
+  businessUnitId?: string
+  businessUnitName?: string
   lineId?: string
   refId?: string
   capexLine: string
@@ -159,13 +172,24 @@ export interface OfferInput {
   submittedByRole?: number
 }
 
+export const MAX_OFFER_FILE_BYTES = 10 * 1024 * 1024
+
+export interface BusinessUnitRef { id: string; name: string }
+
+/** Active business units, for the unit a CAPEX replacement offer is for. */
+export async function listBusinessUnits(): Promise<BusinessUnitRef[]> {
+  const rows = unwrap(await BusinessunitsService.getAll({ select: ['businessunitid', 'name'], filter: 'isdisabled eq false', orderBy: ['name asc'] }), 'Load business units')
+  return rows.map((x) => { const r = x as unknown as Row; return { id: str(r, 'businessunitid'), name: str(r, 'name') } })
+}
+
 export const REQUIRED_OFFER_MSG = 'Enter Supplier, Currency, Quantity Ordered, Offer Unit Price, Offer Date and Offer Reference to continue'
 
 /** FR-11: saved as "Pending Biomedical Evaluation", which puts it in the Biomedical queue (AC-05). */
-export async function submitOffer(i: OfferInput): Promise<Offer> {
+export async function submitOffer(i: OfferInput, attachment?: File): Promise<Offer> {
   if (!i.supplier.trim() || i.currency == null || !(Number(i.quantity) > 0) || !(Number(i.unitPrice) > 0) || !i.offerDate || !i.reference.trim()) {
     throw new Error(REQUIRED_OFFER_MSG) // AC-03
   }
+  if (attachment && attachment.size > MAX_OFFER_FILE_BYTES) throw new Error('The document exceeds the 10 MB limit')
   const project = i.offerFor === OFFER_FOR.Project
   const rec: Row = {
     tnd_name: i.reference.trim(), tnd_offerfor: i.offerFor, tnd_supplier: i.supplier.trim(), tnd_brand: i.brand.trim(), tnd_model: i.model.trim(),
@@ -178,11 +202,23 @@ export async function submitOffer(i: OfferInput): Promise<Offer> {
   if (i.submittedByRole != null) rec.tnd_submittedbyrole = i.submittedByRole
   if (project && i.lineId) rec['tnd_RoomEquipmentLine@odata.bind'] = bind('tnd_roomequipmentlines', i.lineId)
   if (i.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind('tnd_deptequiprefs', i.refId)
+  if (project && i.projectId) rec['tnd_Project@odata.bind'] = bind('tnd_boqprojects', i.projectId)
+  if (!project && i.businessUnitId) rec['tnd_BusinessUnit@odata.bind'] = bind('businessunits', i.businessUnitId)
   const r = unwrap(await Tnd_offersService.create(asRec(rec)), 'Submit offer')
+  if (attachment) {
+    const up = await Tnd_offersService.upload(r.tnd_offerid, 'tnd_attachment', attachment, attachment.name)
+    if (!up.success) {
+      // Don't keep an offer that lost its document.
+      await Tnd_offersService.delete(r.tnd_offerid).catch(() => undefined)
+      unwrap(up, 'Upload document')
+    }
+  }
   return {
     id: r.tnd_offerid, reference: i.reference.trim(), offerFor: i.offerFor, lineId: project ? i.lineId : undefined, capexLine: project ? '' : i.capexLine.trim(),
     refId: i.refId, supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(), currency: i.currency, quantity: Number(i.quantity),
     unitPrice: Number(i.unitPrice), offerDate: i.offerDate, techDocs: i.techDocs, submittedByRole: i.submittedByRole, status: OFFER_STATUS.Pending,
+    projectId: project ? i.projectId : undefined, projectName: project ? i.projectName ?? '' : '',
+    businessUnitId: project ? undefined : i.businessUnitId, businessUnitName: project ? '' : i.businessUnitName ?? '', attachmentName: attachment?.name ?? '',
   }
 }
 

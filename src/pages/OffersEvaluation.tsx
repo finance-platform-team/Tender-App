@@ -1,17 +1,17 @@
 // Offers & Evaluation: FR-11 (#84140), FR-12a (#84763), FR-12b (#81277).
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Boxes, Building2, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe, Hospital, Hourglass, Lock, Plus, Scale, Search, Send, ShieldCheck, Target, Trophy } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Boxes, Building2, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe, Hospital, Hourglass, Lock, Paperclip, Plus, Scale, Search, Send, ShieldCheck, Target, Trophy } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label } from '../data/choices'
 import { listPrices, money, type PriceRecord } from '../data/prices'
 import {
-  DECISION, Decision, GATE_PASS, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
-  getUser, listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
-  type Access, type Answers, type Criterion, type Evaluation, type Offer, type Ranked, type UserRef,
+  DECISION, Decision, GATE_PASS, MAX_OFFER_FILE_BYTES, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
+  getUser, listBusinessUnits, listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
+  type Access, type Answers, type Criterion, type Evaluation, type BusinessUnitRef, type Offer, type Ranked, type UserRef,
 } from '../data/offers'
-import { deptTitle } from '../data/types'
+import { deptTitle, type Project, type ProjectTree } from '../data/types'
 import { listAllReferences } from '../data/reference'
-import { listDepartmentMasters } from '../data/repo'
+import { listDepartmentMasters, loadProjectTree } from '../data/repo'
 import type { Reference } from '../data/workspace'
 import type { PageId } from '../screens'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
@@ -31,10 +31,26 @@ interface EquipGroup {
   key: string; name: string; sub: string; capex: boolean; rows: Ranked[]
   accepted: number; pending: number; rejected: number; mine: number
 }
+/** Brand + Model identify a product across offers; both are needed to match. */
+const productKey = (brand: string, model: string) => {
+  const b = brand.trim().toLowerCase().replace(/\s+/g, ' '), m = model.trim().toLowerCase().replace(/\s+/g, ' ')
+  return b && m ? `${b}|${m}` : ''
+}
+interface RejectedHit { offer: Offer; reason: string }
+/** Equipment lines of a project tree, labelled "Equipment — Department · Room". */
+function lineOptions(tree: ProjectTree): LineOption[] {
+  const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
+  const deptById = new Map(tree.departments.map((d) => [d.id, d]))
+  return tree.lines.filter((l) => !l.isRemoved).map((l) => {
+    const room = roomById.get(l.roomId)
+    const dept = room ? deptById.get(room.projectDepartmentId) : undefined
+    return { id: l.id, refId: l.refId, name: l.name, label: `${l.name} — ${dept ? deptTitle(dept) : ''} · ${room?.roomMark ?? ''}` }
+  }).sort((a, b) => a.label.localeCompare(b.label))
+}
 const equipKey = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? itemKey(o) : o.refId ? `ref:${o.refId}` : itemKey(o))
 
 export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => void }) {
-  const { project, tree } = useProjects()
+  const { project, projects, tree } = useProjects()
   const [access, setAccess] = useState<Access>()
   const [offers, setOffers] = useState<Offer[]>()
   const [criteria, setCriteria] = useState<Criterion[]>([])
@@ -48,6 +64,7 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [refs, setRefs] = useState<Reference[]>([])
   const [deptNames, setDeptNames] = useState<Map<string, string>>(new Map())
+  const [units, setUnits] = useState<BusinessUnitRef[]>([])
   const [q, setQ] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitKey, setSubmitKey] = useState(0)
@@ -64,19 +81,12 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
     Promise.all([listAllReferences(), listDepartmentMasters()])
       .then(([r, d]) => { if (alive) { setRefs(r); setDeptNames(new Map(d.map((x) => [x.id, x.name]))) } })
       .catch(() => { /* names fall back to the offer's own item */ })
+    listBusinessUnits().then((b) => { if (alive) setUnits(b) }).catch(() => { /* the CAPEX form says none could be loaded */ })
     return () => { alive = false }
   }, [])
 
   // Project equipment lines this project's offers can target.
-  const lines: LineOption[] = useMemo(() => {
-    const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
-    const deptById = new Map(tree.departments.map((d) => [d.id, d]))
-    return tree.lines.filter((l) => !l.isRemoved).map((l) => {
-      const room = roomById.get(l.roomId)
-      const dept = room ? deptById.get(room.projectDepartmentId) : undefined
-      return { id: l.id, refId: l.refId, name: l.name, label: `${l.name} — ${dept ? deptTitle(dept) : ''} · ${room?.roomMark ?? ''}` }
-    }).sort((a, b) => a.label.localeCompare(b.label))
-  }, [tree])
+  const lines: LineOption[] = useMemo(() => lineOptions(tree), [tree])
   const lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines])
   const evalByOffer = useMemo(() => new Map(evals.map((e) => [e.offerId, e])), [evals])
   // Mandatory gate criteria (Technical specifications, End User feedback): their scores show in the offers list.
@@ -84,9 +94,20 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
   const shortName = (name: string) => /technical/i.test(name) ? 'Technical' : /end user/i.test(name) ? 'End User' : name
 
   const refById = useMemo(() => new Map(refs.map((r) => [r.id, r])), [refs])
+  // Rejected offers by Brand + Model, across every project: a new offer for the same product is flagged.
+  const rejectedByProduct = useMemo(() => {
+    const m = new Map<string, RejectedHit[]>()
+    for (const o of offers ?? []) {
+      const k = productKey(o.brand, o.model)
+      if (!k || o.status !== OFFER_STATUS.Rejected) continue
+      m.set(k, [...(m.get(k) ?? []), { offer: o, reason: evalByOffer.get(o.id)?.note ?? '' }])
+    }
+    return m
+  }, [offers, evalByOffer])
+  const rejectedBefore = (o: Offer) => (rejectedByProduct.get(productKey(o.brand, o.model)) ?? []).filter((h) => h.offer.id !== o.id)
   const itemLabel = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? `CAPEX ${o.capexLine}`
     : lineById.get(o.lineId ?? '')?.label ?? (o.refId && refById.get(o.refId)?.name) ?? 'Project equipment (other project)')
-  const isMine = (o: Offer) => !!o.lineId && lineById.has(o.lineId)
+  const isMine = (o: Offer) => (!!o.projectId && o.projectId === project?.id) || (!!o.lineId && lineById.has(o.lineId))
   // Scope: every project's offers (grouped per equipment), or only this project's, plus CAPEX offers (not project-bound).
   const scoped = (offers ?? []).filter((o) => o.offerFor === OFFER_FOR.Capex || scope === 'all' || isMine(o))
   const streamed = scoped.filter((o) => stream === 'all' || (stream === 'capex' ? o.offerFor === OFFER_FOR.Capex : o.offerFor === OFFER_FOR.Project))
@@ -240,8 +261,19 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
                                 <tr key={o.id} className={rank === 1 ? 'rank-first' : ''}>
                                   <td className="r">{rank != null ? <span className={`rank-badge${rank === 1 ? ' gold' : ''}`} aria-label={`Rank ${rank}`}>{rank === 1 ? <Trophy /> : rank}</span> : <span className="cell-sub">—</span>}</td>
                                   <td><div className="cell-name">{o.reference}</div><div className="cell-sub">{o.offerDate} · {label(SubmittedByRole, o.submittedByRole) || '—'}</div></td>
-                                  <td><div>{isMine(o) || o.offerFor === OFFER_FOR.Capex ? itemLabel(o) : 'Other project'}</div><div className="cell-sub">{label(OfferFor, o.offerFor)}</div></td>
-                        <td><div>{o.supplier}</div><div className="cell-sub">{[o.brand, o.model].filter(Boolean).join(' · ') || '—'}</div></td>
+                                  <td><div>{isMine(o) || o.offerFor === OFFER_FOR.Capex ? itemLabel(o) : o.projectName || 'Other project'}</div>
+                                    <div className="cell-sub">{o.offerFor === OFFER_FOR.Capex ? o.businessUnitName || label(OfferFor, o.offerFor) : o.projectName || label(OfferFor, o.offerFor)}
+                                      {o.attachmentName && <span title={o.attachmentName}> · <Paperclip size={11} /></span>}</div></td>
+                        <td><div>{o.supplier}</div><div className="cell-sub">{[o.brand, o.model].filter(Boolean).join(' · ') || '—'}</div>
+                          {(() => {
+                            const hits = o.status === OFFER_STATUS.Rejected ? [] : rejectedBefore(o)
+                            return hits.length > 0 && (
+                              <span className="rejected-flag" title={hits.map((h) => `${h.offer.reference} · ${h.offer.supplier} · ${h.offer.offerDate}${h.reason ? ` — ${h.reason}` : ''}`).join('\n')}>
+                                <CircleAlert size={12} /> Rejected before{hits.length > 1 ? ` ×${hits.length}` : ''}
+                              </span>
+                            )
+                          })()}
+                        </td>
                         <td className="r">{o.quantity ?? '—'}</td>
                         <td className="r nowrap">{o.unitPrice != null ? money(o.unitPrice, o.currency) : '—'}</td>
                         <td><StatusPill tone={statusTone(o.status)}>{label(OfferStatus, o.status)}</StatusPill></td>
@@ -328,7 +360,8 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
       )}
 
       <SubmitOfferDrawer
-        key={`s${submitKey}`} open={submitting} access={access} lines={lines} onClose={() => setSubmitting(false)}
+        key={`s${submitKey}`} open={submitting} access={access} lines={lines} projects={projects} currentProjectId={project.id} units={units}
+        rejectedByProduct={rejectedByProduct} onClose={() => setSubmitting(false)}
         onSubmitted={(o) => { setOffers((l) => [o, ...(l ?? [])]); setSubmitting(false); setTab('offers'); toast('Offer submitted for technical evaluation') }}
       />
       {evaluating && (
@@ -351,35 +384,62 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
 
 /* ---------- FR-11: submit offer ---------- */
 
-function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
-  open: boolean; access?: Access; lines: LineOption[]; onClose: () => void; onSubmitted: (o: Offer) => void
+function SubmitOfferDrawer({ open, access, lines, projects, currentProjectId, units, rejectedByProduct, onClose, onSubmitted }: {
+  open: boolean; access?: Access; lines: LineOption[]; projects: Project[]; currentProjectId: string; units: BusinessUnitRef[]
+  rejectedByProduct: Map<string, RejectedHit[]>; onClose: () => void; onSubmitted: (o: Offer) => void
 }) {
   const [f, setF] = useState({
-    offerFor: String(OFFER_FOR.Project), line: '', capex: '', supplier: '', brand: '', model: '', currency: String(932100001), qty: '', price: '',
+    offerFor: String(OFFER_FOR.Project), projectId: currentProjectId, line: '', capex: '', unit: '', supplier: '', brand: '', model: '', currency: String(932100001), qty: '', price: '',
     date: today(), reference: '', docs: '932100000', role: access?.submitRole != null ? String(access.submitRole) : '',
   })
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [file, setFile] = useState<File>()
+  const fileInput = useRef<HTMLInputElement>(null)
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (!busy) onClose() }
   const blocked = !!access && !access.canSubmit
   const project = Number(f.offerFor) === OFFER_FOR.Project
 
+  // Equipment lines of the chosen project: the current one is already loaded, any other is loaded on demand.
+  const [other, setOther] = useState<{ projectId: string; lines?: LineOption[]; error?: string }>()
+  const isCurrent = f.projectId === currentProjectId
+  useEffect(() => {
+    if (isCurrent || !f.projectId) return
+    let alive = true
+    loadProjectTree(f.projectId).then((t) => { if (alive) setOther({ projectId: f.projectId, lines: lineOptions(t) }) })
+      .catch((e) => { if (alive) setOther({ projectId: f.projectId, error: errText(e) }) })
+    return () => { alive = false }
+  }, [f.projectId, isCurrent])
+  const loaded = other?.projectId === f.projectId ? other : undefined
+  const projLines = isCurrent ? lines : loaded?.lines ?? []
+  const linesLoading = !isCurrent && !loaded
+
+  const pickFile = (fl?: File) => {
+    setErr(undefined)
+    if (fl && fl.size > MAX_OFFER_FILE_BYTES) { setErr('The document exceeds the 10 MB limit'); setFile(undefined); if (fileInput.current) fileInput.current.value = ''; return }
+    setFile(fl)
+  }
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (blocked) { setErr('You do not have permission to submit an offer'); return } // AC-04
+    if (project && !f.projectId) { setErr('Select the project this offer is for'); return }
     if (project && !f.line) { setErr('Select the project equipment line this offer is for'); return }
     if (!project && !f.capex.trim()) { setErr('Enter the CAPEX Plan Line (e.g. CX-2026-014)'); return }
+    if (!project && !f.unit) { setErr('Select the business unit this CAPEX offer is for'); return }
     if (!f.supplier.trim() || !f.currency || !f.qty || !f.price || !f.date || !f.reference.trim()) { setErr(REQUIRED_OFFER_MSG); return } // AC-03
     if (!f.role) { setErr('Select whether this offer is submitted by Supply Chain or Commercial'); return }
     setBusy(true)
     try {
-      const line = lines.find((l) => l.id === f.line)
+      const line = projLines.find((l) => l.id === f.line)
       onSubmitted(await submitOffer({
         offerFor: Number(f.offerFor), lineId: project ? f.line : undefined, refId: project ? line?.refId : undefined, capexLine: f.capex,
+        projectId: f.projectId, projectName: projects.find((p) => p.id === f.projectId)?.name,
+        businessUnitId: f.unit || undefined, businessUnitName: units.find((u) => u.id === f.unit)?.name,
         supplier: f.supplier, brand: f.brand, model: f.model, currency: Number(f.currency), quantity: Number(f.qty), unitPrice: Number(f.price),
         offerDate: f.date, reference: f.reference, techDocs: Number(f.docs), submittedByRole: Number(f.role),
-      }))
+      }, file))
     } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
   }
 
@@ -393,16 +453,32 @@ function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
         <fieldset disabled={blocked} className="plain-fieldset form-grid">
           <Field label="Offer For" required><ChoiceSelect value={f.offerFor} onChange={(v) => set('offerFor', v || String(OFFER_FOR.Project))} map={OfferFor} /></Field>
           {project ? (
-            <Field label="Project Equipment Line" required>
-              <select className="input" value={f.line} onChange={(e) => set('line', e.target.value)}>
-                <option value="">{lines.length ? 'Select the equipment line…' : 'No equipment planned in this project'}</option>
-                {lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-              </select>
-            </Field>
+            <>
+              <Field label="Project" required hint={isCurrent ? 'The project you are working on' : undefined}>
+                <select className="input" value={f.projectId} onChange={(e) => setF((x) => ({ ...x, projectId: e.target.value, line: '' }))}>
+                  <option value="">Select the project…</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Project Equipment Line" required hint={loaded?.error}>
+                <select className="input" value={f.line} onChange={(e) => set('line', e.target.value)} disabled={linesLoading}>
+                  <option value="">{linesLoading ? 'Loading equipment…' : projLines.length ? 'Select the equipment line…' : 'No equipment planned in this project'}</option>
+                  {projLines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                </select>
+              </Field>
+            </>
           ) : (
-            <Field label="CAPEX Plan Line" required hint="Referenced from the CAPEX application (SRS open item O-1)">
-              <input className="input" value={f.capex} onChange={(e) => set('capex', e.target.value)} placeholder="CX-2026-014" maxLength={50} />
-            </Field>
+            <>
+              <Field label="Business Unit" required hint={units.length ? 'The business unit this CAPEX replacement is for' : 'No business units could be loaded'}>
+                <select className="input" value={f.unit} onChange={(e) => set('unit', e.target.value)}>
+                  <option value="">Select the business unit…</option>
+                  {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+              </Field>
+              <Field label="CAPEX Plan Line" required hint="Referenced from the CAPEX application (SRS open item O-1)">
+                <input className="input" value={f.capex} onChange={(e) => set('capex', e.target.value)} placeholder="CX-2026-014" maxLength={50} />
+              </Field>
+            </>
           )}
           <div className="form-row">
             <Field label="Supplier" required><input className="input" value={f.supplier} onChange={(e) => set('supplier', e.target.value)} maxLength={200} /></Field>
@@ -412,6 +488,26 @@ function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
             <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
             <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
           </div>
+          {(() => {
+            const hits = rejectedByProduct.get(productKey(f.brand, f.model)) ?? []
+            return hits.length > 0 && (
+              <div className="rejected-warn" role="status">
+                <CircleAlert />
+                <div>
+                  <b>{f.brand.trim()} {f.model.trim()} was rejected before{hits.length > 1 ? ` (${hits.length} offers)` : ''}</b>
+                  <ul>
+                    {hits.slice(0, 4).map((h) => (
+                      <li key={h.offer.id}>
+                        {h.offer.reference} · {h.offer.supplier} · {h.offer.offerDate}
+                        {h.reason && <span className="cell-sub"> — {h.reason}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="cell-sub">You can still submit; Biomedical will see the same flag.</span>
+                </div>
+              </div>
+            )
+          })()}
           <div className="form-row three">
             <Field label="Currency" required>
               <select className="input" value={f.currency} onChange={(e) => set('currency', e.target.value)}>
@@ -427,6 +523,10 @@ function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
           </div>
           <Field label="Submitted By" required hint={access?.submitRole != null ? 'From your Tender role' : undefined}>
             <ChoiceSelect value={f.role} onChange={(v) => set('role', v)} map={SubmittedByRole} />
+          </Field>
+          <Field label="Offer Document" hint="Quotation, datasheet or technical file: PDF, image, Excel, Word or email. Max 10 MB.">
+            <input ref={fileInput} className="input" type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv,.doc,.docx,.msg,.eml"
+              onChange={(e) => pickFile(e.target.files?.[0])} />
           </Field>
         </fieldset>
         {err && !blocked && <div className="form-error" role="alert">{err}</div>}

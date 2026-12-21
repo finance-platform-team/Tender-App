@@ -76,6 +76,10 @@
         "securityroles": {
           "entitySetName": "roles",
           "logicalName": "role"
+        },
+        "businessunits": {
+          "entitySetName": "businessunits",
+          "logicalName": "businessunit"
         }
       },
       "environmentVariableName": ""

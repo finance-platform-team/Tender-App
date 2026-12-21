@@ -288,6 +288,23 @@
           "x-ms-dataverse-type": "IntegerType",
           "x-ms-schema-name": "TimeZoneRuleVersionNumber"
         },
+        "tnd_attachment": {
+          "type": "string",
+          "title": "Attachment",
+          "x-ms-dataverse-attribute": "tnd_attachment",
+          "x-ms-dataverse-type": "FileType",
+          "x-ms-schema-name": "tnd_Attachment",
+          "x-ms-read-only": true
+        },
+        "tnd_attachment_name": {
+          "type": "string",
+          "title": "tnd_attachment_name",
+          "x-ms-dataverse-attribute": "tnd_attachment_name",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_Attachment_Name",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "tnd_brand": {
           "type": "string",
           "title": "Brand",
@@ -295,6 +312,22 @@
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "tnd_Brand",
           "maxLength": 100
+        },
+        "tnd_businessunit": {
+          "type": "string",
+          "title": "Business Unit",
+          "x-ms-dataverse-attribute": "tnd_businessunit",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_BusinessUnit"
+        },
+        "tnd_businessunitname": {
+          "type": "string",
+          "title": "tnd_businessunitname",
+          "x-ms-dataverse-attribute": "tnd_businessunitname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_BusinessUnitName",
+          "x-ms-read-only": true,
+          "maxLength": 160
         },
         "tnd_capexplanline": {
           "type": "string",
@@ -430,6 +463,22 @@
           "x-ms-dataverse-type": "DecimalType",
           "x-ms-schema-name": "tnd_OfferUnitPrice"
         },
+        "tnd_project": {
+          "type": "string",
+          "title": "Project",
+          "x-ms-dataverse-attribute": "tnd_project",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_Project"
+        },
+        "tnd_projectname": {
+          "type": "string",
+          "title": "tnd_projectname",
+          "x-ms-dataverse-attribute": "tnd_projectname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_ProjectName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "tnd_quantityordered": {
           "type": "string",
           "title": "Quantity Ordered",
@@ -460,16 +509,19 @@
           "x-ms-dataverse-type": "PicklistType",
           "x-ms-schema-name": "tnd_Status",
           "enum": [
+            "Pending Clarification",
             "Pending Biomedical Evaluation",
             "Approved",
             "Rejected"
           ],
           "x-ms-enum-values": [
+            932100003,
             932100000,
             932100001,
             932100002
           ],
           "Color": [
+            "#0000ff",
             null,
             null,
             null

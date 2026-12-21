@@ -4,6 +4,7 @@
  */
 
 // Models
+export * as BusinessunitsModel from './models/BusinessunitsModel';
 export * as CommonModels from './models/CommonModels';
 export * as Cr603_assetsesModel from './models/Cr603_assetsesModel';
 export * as Cr603_chklst_departmentsesModel from './models/Cr603_chklst_departmentsesModel';
@@ -23,6 +24,7 @@ export * as Tnd_roomsModel from './models/Tnd_roomsModel';
 export * as Tnd_sourcefilesModel from './models/Tnd_sourcefilesModel';
 
 // Services
+export * from './services/BusinessunitsService';
 export * from './services/Cr603_assetsesService';
 export * from './services/Cr603_chklst_departmentsesService';
 export * from './services/RolesService';

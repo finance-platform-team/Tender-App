@@ -7,6 +7,7 @@ import type { GetEntityMetadataOptions, EntityMetadata } from '@microsoft/power-
 import type { IGetOptions, IGetAllOptions } from '../models/CommonModels';
 import type { IOperationResult } from '@microsoft/power-apps/data';
 import type { Tnd_offersBase, Tnd_offers } from '../models/Tnd_offersModel';
+import type { Tnd_offersUploadColumnName } from '../models/Tnd_offersModel';
 import { dataSourcesInfo } from '../../../.power/schemas/appschemas/dataSourcesInfo';
 import { getClient } from '@microsoft/power-apps/data';
 
@@ -68,5 +69,18 @@ export class Tnd_offersService {
         },
       },
     });
+  }
+
+  public static async upload(id: string, columnName: Tnd_offersUploadColumnName, file: File, fileDisplayName?: string): Promise<IOperationResult<void>> {
+    const arrayBuffer = await file.arrayBuffer();
+    const data = new Uint8Array(arrayBuffer);
+    const result = await Tnd_offersService.client.uploadFileToRecord(
+      Tnd_offersService.dataSourceName,
+      id,
+      columnName,
+      fileDisplayName || file.name,
+      data,
+    );
+    return result;
   }
 }

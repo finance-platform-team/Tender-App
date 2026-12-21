@@ -25,6 +25,7 @@ export const Tnd_offerstnd_offerfor = {
 } as const;
 export type Tnd_offerstnd_offerfor = keyof typeof Tnd_offerstnd_offerfor;
 export const Tnd_offerstnd_status = {
+  932100003: 'PendingClarification',
   932100000: 'PendingBiomedicalEvaluation',
   932100001: 'Approved',
   932100002: 'Rejected'
@@ -50,6 +51,7 @@ export interface Tnd_offersBase {
   statuscode?: Tnd_offersstatuscode;
   timezoneruleversionnumber?: number;
   tnd_brand?: string;
+  "tnd_BusinessUnit@odata.bind"?: string;
   tnd_capexplanline?: string;
   tnd_currency?: Tnd_offerstnd_currency;
   "tnd_DeptEquipRef@odata.bind"?: string;
@@ -59,6 +61,7 @@ export interface Tnd_offersBase {
   tnd_offerfor?: Tnd_offerstnd_offerfor;
   tnd_offerid: string;
   tnd_offerunitprice?: number;
+  "tnd_Project@odata.bind"?: string;
   tnd_quantityordered?: number;
   "tnd_RoomEquipmentLine@odata.bind"?: string;
   tnd_status?: Tnd_offerstnd_status;
@@ -84,9 +87,13 @@ export interface Tnd_offers extends Tnd_offersBase {
   owningbusinessunitname: string;
   statecodename?: string;
   statuscodename?: string;
+  tnd_attachment?: string;
+  tnd_attachment_name?: string;
+  tnd_businessunitname?: string;
   tnd_currencyname?: string;
   tnd_deptequiprefname?: string;
   tnd_offerforname?: string;
+  tnd_projectname?: string;
   tnd_roomequipmentlinename?: string;
   tnd_statusname?: string;
   tnd_submittedbyrolename?: string;
@@ -106,8 +113,13 @@ export interface Tnd_offers extends Tnd_offersBase {
   _owningteam_value?: string;
   owninguser?: object;
   _owninguser_value?: string;
+  tnd_businessunit?: object;
+  _tnd_businessunit_value?: string;
   tnd_deptequipref?: object;
   _tnd_deptequipref_value?: string;
+  tnd_project?: object;
+  _tnd_project_value?: string;
   tnd_roomequipmentline?: object;
   _tnd_roomequipmentline_value?: string;
 }
+export type Tnd_offersUploadColumnName = 'tnd_attachment';

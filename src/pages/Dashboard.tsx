@@ -5,7 +5,7 @@ import {
   RefreshCw, ShieldCheck,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
+import { activeLock, approvalLabel, isDone, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
 import { latestApproved, listPrices, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
 import { listAllOffers, type Offer } from '../data/offers'
@@ -51,16 +51,16 @@ export function Dashboard({ onNavigate }: Props) {
         const dept = room ? deptById.get(room.projectDepartmentId) : undefined
         const reasons = [
           ...(!l.refId ? ['No governed reference'] : []),
-          ...(prices && !latestApproved(prices, l.refId, project?.priceLockDate) ? ['No approved price'] : []),
+          ...(prices && !latestApproved(prices, l.refId, project ? activeLock(project) : undefined) ? ['No approved price'] : []),
         ]
         return { line: l, room: room?.roomMark ?? '—', department: dept?.departmentName ?? '—', reasons }
       })
       .filter((u) => u.reasons.length)
     const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
     const linked = active.filter((l) => l.refId).length
-    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId, project?.priceLockDate)).length : 0
+    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId, project ? activeLock(project) : undefined)).length : 0
     return { active, unresolved, beds, linked, priced }
-  }, [tree, prices, project?.priceLockDate])
+  }, [tree, prices, project])
   const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])
 
   if (!project) {
@@ -74,15 +74,15 @@ export function Dashboard({ onNavigate }: Props) {
             title={projectsLoading ? 'Loading projects…' : 'No projects yet'}
             action={!projectsLoading && !projects.length && <button className="btn btn-primary" onClick={() => onNavigate('intake')}><Plus /> Create a project</button>}
           >
-            {!projectsLoading && 'Create a BOQ planning project in Design Intake to see its planning progress here.'}
+            {!projectsLoading && 'Create a BOQ planning project in Project Setup to see its planning progress here.'}
           </EmptyState>
         </section>
       </div>
     )
   }
 
-  const approved = project.approvalStatus === APPROVAL.Approved
-  const intakeTone: Tone = approved ? 'ok' : project.approvalStatus === APPROVAL.Returned ? 'bad' : project.approvalStatus == null ? 'none' : 'warn'
+  const approved = isDone(project.approvalStatus)
+  const intakeTone: Tone = approved ? 'ok' : 'warn'
   const planningTone: Tone = stats.active.length ? 'ok' : tree.departments.length ? 'warn' : 'none'
   const pricingTone: Tone = !budget || !stats.active.length ? 'none' : budget.exceptions ? 'warn' : 'ok'
   const offersTone: Tone = !offerStats?.total ? 'none' : offerStats.pending || offerStats.clarification ? 'warn' : 'ok'
@@ -96,7 +96,7 @@ export function Dashboard({ onNavigate }: Props) {
     { icon: <Hospital />, text: project.hospital },
     { icon: <MapPin />, text: label(Country, project.country) },
     { icon: <Layers />, text: label(ProjectType, project.projectType) },
-    { icon: <BadgeCheck />, text: label(ApprovalStatus, project.approvalStatus) },
+    { icon: <BadgeCheck />, text: approvalLabel(project.approvalStatus) },
   ].filter((c) => c.text)
 
   return (
@@ -123,8 +123,8 @@ export function Dashboard({ onNavigate }: Props) {
             <div><b><CountUp value={budget?.exceptions ?? 0} /></b><span>Exceptions</span></div>
             <div><b><CountUp value={stats.beds} /></b><span>Beds</span></div>
           </div>
-          {project.priceLockDate && (
-            <div className="hero-lock"><Lock /> Prices frozen {new Date(project.priceLockDate).toLocaleDateString('en-GB', { dateStyle: 'medium' })}</div>
+          {activeLock(project) && (
+            <div className="hero-lock"><Lock /> Prices frozen {new Date(activeLock(project)!).toLocaleDateString('en-GB', { dateStyle: 'medium' })}</div>
           )}
         </div>
       </section>
@@ -154,8 +154,8 @@ export function Dashboard({ onNavigate }: Props) {
         </div>
         <div className="stepper">
           <StageCard
-            n={1} page="intake" title="Design Intake" onNavigate={onNavigate} tone={intakeTone}
-            status={label(ApprovalStatus, project.approvalStatus) || 'No approval status'}
+            n={1} page="intake" title="Project Setup" onNavigate={onNavigate} tone={intakeTone}
+            status={approvalLabel(project.approvalStatus)}
             detail={`${tree.sourceFiles.length} source file${tree.sourceFiles.length === 1 ? '' : 's'}${project.designRevision ? ` · ${project.designRevision}` : ''}`}
           />
           <StageCard
@@ -193,7 +193,7 @@ export function Dashboard({ onNavigate }: Props) {
         </div>
 
         <div className="chain">
-          <ChainStep done={approved} label="Approved design source" detail={label(ApprovalStatus, project.approvalStatus) || 'No approval status'} pct={approved ? 100 : 0} />
+          <ChainStep done={approved} label="Project setup done" detail={approvalLabel(project.approvalStatus)} pct={approved ? 100 : 0} />
           <ChainStep done={stats.active.length > 0 && stats.linked === stats.active.length} label="Governed reference"
             detail={stats.active.length ? `${stats.linked} of ${stats.active.length} lines linked` : 'No lines yet'}
             pct={stats.active.length ? (stats.linked / stats.active.length) * 100 : 0} />

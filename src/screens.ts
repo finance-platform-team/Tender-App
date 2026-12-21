@@ -20,7 +20,7 @@ export const SCREENS: ScreenMeta[] = [
     stories: [{ id: '#84134', title: 'View Project Command Center Dashboard' }],
   },
   {
-    id: 'intake', title: 'Design Intake', group: 'Planning', step: 3,
+    id: 'intake', title: 'Project Setup', group: 'Planning', step: 3,
     purpose: 'Create a project and register its approved setup and source design files.',
     stories: [
       { id: '#84133', title: 'Create New BOQ Planning Project' },

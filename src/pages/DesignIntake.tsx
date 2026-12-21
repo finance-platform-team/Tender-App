@@ -2,10 +2,10 @@
 // FR-03 / #81267 — Register Project Setup and Approved Source in Design Intake
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  ArrowRight, CircleCheck, CircleDashed, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload,
+  ArrowRight, Check, CircleCheck, CircleDashed, FolderOpen, RefreshCw, Search, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, label } from '../data/choices'
+import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, approvalLabel, isDone, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
 import type { Project, SourceFile } from '../data/types'
 import { fetchStoredFile, previewKind, saveStoredFile, type StoredFile } from '../data/files'
@@ -18,7 +18,7 @@ import { useToast } from '../components/hooks'
 interface Props { onNavigate: (p: PageId) => void }
 
 const approvalTone = (v?: number): Tone =>
-  v === APPROVAL.Approved ? 'ok' : v === APPROVAL.Returned ? 'bad' : v === APPROVAL.Pending ? 'warn' : 'none'
+  isDone(v) ? 'ok' : 'warn'
 
 export function DesignIntake({ onNavigate }: Props) {
   const { project, projects, projectsLoading } = useProjects()
@@ -29,13 +29,15 @@ export function DesignIntake({ onNavigate }: Props) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Design Intake</h1>
+          <h1 className="page-title">Project Setup</h1>
           <p className="page-sub">Create a BOQ planning project and register the approved setup and design source it is planned from.</p>
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New Project</button>
         </div>
       </div>
+
+      {projects.length > 0 && <AllProjects toast={toast} />}
 
       {!project ? (
         <section className="table-card">
@@ -189,7 +191,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
   const { setProjects } = useProjects()
   const init = () => ({
     hospital: project.hospital, country: project.country?.toString() ?? '',
-    revision: project.designRevision, approval: project.approvalStatus?.toString() ?? '',
+    revision: project.designRevision, approval: String(isDone(project.approvalStatus) ? APPROVAL.Done : APPROVAL.Pending),
   })
   const [f, setF] = useState(init)
   const [saved, setSaved] = useState(true)
@@ -214,7 +216,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
       } : p)))
       setSaved(true)
       toast(priceLockDate && !project.priceLockDate ? 'Project setup saved · Budget prices are now frozen'
-        : !priceLockDate && project.priceLockDate ? 'Project setup saved · back to Draft, Budget prices follow Price Master again'
+        : !priceLockDate && project.priceLockDate ? 'Project setup saved · back to Pending, Budget prices follow Price Master again'
           : 'Project setup saved')
     } catch (ex) {
       setErr((ex as Error).message)
@@ -228,19 +230,19 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
       <div className="card-head">
         <span className="kpi-icon tint-accent"><Hospital /></span>
         <div style={{ minWidth: 0 }}>
-          <h2 className="section-title" style={{ margin: 0 }}>Project Setup — {project.name}</h2>
+          <h2 className="section-title" style={{ margin: 0 }}>Project Details — {project.name}</h2>
           <div className="page-sub">
             {project.code ? `${project.code} · ` : ''}Created {project.creationDate ?? '—'}{project.projectType != null ? ` · ${label(ProjectType, project.projectType)}` : ''}
             {project.budgetCurrency != null ? ` · ${label(Currency, project.budgetCurrency)}` : ''}
           </div>
         </div>
-        <StatusPill tone={approvalTone(project.approvalStatus)}>{label(ApprovalStatus, project.approvalStatus) || 'No approval status'}</StatusPill>
+        <StatusPill tone={approvalTone(project.approvalStatus)}>{approvalLabel(project.approvalStatus)}</StatusPill>
       </div>
       <SetupChecklist steps={[
         { label: 'Hospital', done: !!project.hospital },
         { label: 'Country', done: project.country != null },
         { label: 'Design revision', done: !!project.designRevision },
-        { label: 'Approved for BOQ planning', done: project.approvalStatus === APPROVAL.Approved },
+        { label: 'Status Done', done: isDone(project.approvalStatus) },
       ]} />
       <form className="form-grid card-body" onSubmit={save} noValidate>
         <div className="form-row three">
@@ -250,7 +252,11 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         </div>
         <div className="form-row three">
           <Field label="Design Revision" hint={f.revision ? 'The approved design revision' : 'Not set yet — enter the approved revision'}><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R02"' maxLength={50} /></Field>
-          <Field label="Approval Status"><Select value={f.approval} onChange={(v) => set('approval', v)} map={ApprovalStatus} /></Field>
+          <Field label="Approval Status" hint={f.approval === String(APPROVAL.Done) ? 'Done freezes this project’s Budget prices on save' : 'Pending: Budget follows the latest approved prices'}>
+            <select className="input" value={f.approval} onChange={(e) => set('approval', e.target.value)}>
+              {Object.entries(ApprovalStatus).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </Field>
         </div>
         {err && <div className="form-error" role="alert">{err}</div>}
         <div className="form-actions">
@@ -260,6 +266,61 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
           </button>
         </div>
       </form>
+    </section>
+  )
+}
+
+/**
+ * Every project in one list, picked with one click. The same choice as the top-bar picker,
+ * kept on the page so switching never depends on that dropdown.
+ */
+function AllProjects({ toast }: { toast: (t: string) => void }) {
+  const { projects, project, selectProject, reloadProjects, projectsLoading } = useProjects()
+  const [q, setQ] = useState('')
+  const needle = q.trim().toLowerCase()
+  const list = needle
+    ? projects.filter((p) => [p.name, p.code, p.hospital, label(Country, p.country), approvalLabel(p.approvalStatus)].some((s) => s.toLowerCase().includes(needle)))
+    : projects
+  return (
+    <section className="table-card" aria-labelledby="all-projects">
+      <div className="card-head">
+        <span className="kpi-icon tint-accent"><FolderOpen /></span>
+        <div style={{ minWidth: 0 }}>
+          <h2 id="all-projects" className="section-title" style={{ margin: 0 }}>All Projects</h2>
+          <div className="page-sub">{projects.length} project{projects.length === 1 ? '' : 's'} · pick one to work on it across every screen</div>
+        </div>
+        <div className="card-actions">
+          <label className="table-search">
+            <Search />
+            <input className="input" placeholder="Search name, code, hospital…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search projects" />
+          </label>
+          <button className="btn btn-ghost" onClick={() => void reloadProjects()} disabled={projectsLoading} title="Reload the project list">
+            <RefreshCw className={projectsLoading ? 'spin' : undefined} /> Reload
+          </button>
+        </div>
+      </div>
+      {list.length === 0 ? (
+        <div className="dropdown-empty">No project matches “{q}”.</div>
+      ) : (
+        <ul className="project-grid" role="listbox" aria-label="Projects">
+          {list.map((p) => {
+            const on = p.id === project?.id
+            return (
+              <li key={p.id}>
+                <button type="button" role="option" aria-selected={on} className={`project-card${on ? ' on' : ''}`}
+                  onClick={() => { if (!on) { selectProject(p.id); toast(`Switched to ${p.name}`) } }}>
+                  <span className="project-card-top">
+                    <span className="project-name">{p.name}</span>
+                    {on ? <span className="project-current"><Check /> Current</span> : <ArrowRight className="project-go" />}
+                  </span>
+                  <span className="cell-sub">{[p.code, p.hospital, label(Country, p.country)].filter(Boolean).join(' · ') || 'No details yet'}</span>
+                  <StatusPill tone={approvalTone(p.approvalStatus)}>{approvalLabel(p.approvalStatus)}</StatusPill>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </section>
   )
 }

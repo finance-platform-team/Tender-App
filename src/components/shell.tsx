@@ -115,7 +115,7 @@ export function ProjectPicker() {
           {projects.length > 6 && (
             <input autoFocus className="input picker-search" placeholder="Find a project…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a project" />
           )}
-          {list.length === 0 && <div className="dropdown-empty">{projects.length ? `No project matches “${q}”.` : 'No projects yet. Create one in Design Intake.'}</div>}
+          {list.length === 0 && <div className="dropdown-empty">{projects.length ? `No project matches “${q}”.` : 'No projects yet. Create one in Project Setup.'}</div>}
           {list.map((p) => (
             <button key={p.id} className="dropdown-item" role="option" aria-selected={p.id === project?.id} onClick={() => { selectProject(p.id); setOpen(false); setQ('') }}>
               <span style={{ minWidth: 0, flex: 1 }}>

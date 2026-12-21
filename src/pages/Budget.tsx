@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Calculator, Download, Hospital, Lock, Plus, Search, TrendingUp, Wallet } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { Currency, PRICE_STATUS } from '../data/choices'
+import { Currency, PRICE_STATUS, activeLock } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
 import { listAllReferences } from '../data/reference'
 import { buildBudget, type BudgetLine } from '../data/budget'
@@ -47,6 +47,7 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   }
 
   const cur = budget?.currency
+  const lock = activeLock(project)
   const needle = q.trim().toLowerCase()
   const rows = (budget?.lines ?? [])
     .filter((l) => filter === 'all' || (filter === 'priced' ? l.status === 'Priced' : l.status !== 'Priced'))
@@ -78,7 +79,7 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Budget</h1>
-          <p className="page-sub">{project.name} · Required Qty × {project.priceLockDate ? 'approved Landed Unit Cost as frozen' : 'latest approved Landed Unit Cost'}{cur != null ? ` · ${Currency[cur]}` : ''}</p>
+          <p className="page-sub">{project.name} · Required Qty × {lock ? 'approved Landed Unit Cost as frozen' : 'latest approved Landed Unit Cost'}{cur != null ? ` · ${Currency[cur]}` : ''}</p>
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={exportBudget} disabled={!budget?.lines.length}><Download /> Export Budget</button>
@@ -87,12 +88,12 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
 
       {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
 
-      {project.priceLockDate && (
+      {lock && (
         <div className="field-hint" role="status" style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Lock size={14} />
           <span>
-            Prices frozen on <b>{new Date(project.priceLockDate).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b>, when the project left Draft.
-            Prices approved in Price Master after that do not change this budget. Set the project back to Draft to use the latest prices.
+            Prices frozen on <b>{new Date(lock).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b>, when the project was marked Done.
+            Prices approved in Price Master after that do not change this budget. Set the project back to Pending to use the latest prices.
           </span>
         </div>
       )}

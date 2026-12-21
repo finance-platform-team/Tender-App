@@ -6,7 +6,8 @@ export type ChoiceMap = Record<number, string>
 export const Country: ChoiceMap = { 932100000: 'Egypt', 932100001: 'Saudi Arabia', 932100002: 'United Arab Emirates', 932100003: 'Other' }
 export const Currency: ChoiceMap = { 932100000: 'EGP', 932100001: 'USD', 932100002: 'SAR', 932100003: 'AED' }
 export const ProjectType: ChoiceMap = { 932100000: 'New Hospital', 932100001: 'Expansion', 932100002: 'Renovation', 932100003: 'Replacement', 932100004: 'Clinic' }
-export const ApprovalStatus: ChoiceMap = { 932100000: 'Draft', 932100001: 'Pending Approval', 932100002: 'Approved for BOQ Planning', 932100003: 'Returned for Revision' }
+/** Project approval: Pending until the setup is Done. Only these two are offered. */
+export const ApprovalStatus: ChoiceMap = { 932100000: 'Pending', 932100002: 'Done' }
 export const DesignIntakeMode: ChoiceMap = { 932100000: 'Start with Design Intake', 932100001: 'Upload Design Later' }
 export const QuantityBasis: ChoiceMap = { 932100000: 'Fixed', 932100001: 'Per Bed', 932100002: 'Per Room' }
 export const Essentiality: ChoiceMap = { 932100000: 'Essential', 932100001: 'Optional' }
@@ -16,6 +17,8 @@ export const EquipmentType: ChoiceMap = {
 }
 
 export const PriceSourceType: ChoiceMap = { 932100000: 'Purchase Order', 932100001: 'Market Benchmark', 932100002: 'Supply Chain Offer', 932100003: 'Commercial Offer' }
+/** Sources a user may pick when entering a price by hand. Offer sources are set only by the system, when Biomedical approves an offer. */
+export const ManualPriceSource: ChoiceMap = { 932100000: 'Purchase Order', 932100001: 'Market Benchmark' }
 export const PriceStatus: ChoiceMap = { 932100000: 'Approved', 932100001: 'Pending Approval', 932100002: 'Rejected' }
 export const OfferStatus: ChoiceMap = { 932100000: 'Pending Biomedical Evaluation', 932100001: 'Approved', 932100002: 'Rejected', 932100003: 'Pending Clarification' }
 
@@ -25,7 +28,12 @@ export const PRICE_STATUS = { Approved: 932100000, Pending: 932100001, Rejected:
 /** Clarification: Biomedical is waiting on the supplier; no Budget, ranking or Price Master effect until it is decided. */
 export const OFFER_STATUS = { Pending: 932100000, Approved: 932100001, Rejected: 932100002, Clarification: 932100003 } as const
 
-export const APPROVAL = { Draft: 932100000, Pending: 932100001, Approved: 932100002, Returned: 932100003 } as const
+export const APPROVAL = { Pending: 932100000, Done: 932100002 } as const
+export const isDone = (v?: number | null) => v === APPROVAL.Done
+/** Any other stored value (none, or the retired Pending Approval / Returned for Revision) reads as Pending. */
+export const approvalLabel = (v?: number | null) => (isDone(v) ? 'Done' : 'Pending')
+/** The price lock in force: only a Done project's Budget is frozen. */
+export const activeLock = (p: { approvalStatus?: number; priceLockDate?: string }) => (isDone(p.approvalStatus) ? p.priceLockDate : undefined)
 export const BASIS = { Fixed: 932100000, PerBed: 932100001, PerRoom: 932100002 } as const
 
 export function label(map: ChoiceMap, value: number | undefined | null): string {

@@ -1,14 +1,12 @@
 // Project Workspace: FR-04a (#84135), FR-04b (#84764), FR-05a (#84136), FR-05b (#84765), FR-06 (#84137).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Boxes, Building, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCcw, Wrench } from 'lucide-react'
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, QuantityBasis, label } from '../../data/choices'
 import {
-  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, variance,
+  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom,
 } from '../../data/workspace'
 import type { EquipmentLine, Room } from '../../data/types'
-import { PRICE_STATUS } from '../../data/choices'
-import { latestApproved, listPrices, money, type PriceRecord } from '../../data/prices'
 import type { PageId } from '../../screens'
 import { EmptyState, StatusPill } from '../../components/ui'
 import { useConfirm, useToast } from '../../components/hooks'
@@ -17,8 +15,6 @@ import { DepartmentDrawer, ManualLineDrawer, RoomDrawer, SpecsDrawer, StandardDr
 type Sel = { kind: 'dept'; id: string } | { kind: 'room'; id: string }
 type Panel = 'dept' | 'room-new' | 'room-edit' | 'standard' | 'manual' | 'manual-edit' | undefined
 
-const fmtSigned = (n: number) => (n > 0 ? `+${n}` : String(n))
-const fmtPct = (n?: number) => (n === undefined ? '—' : `${n > 0 ? '+' : ''}${Number.isInteger(n) ? n : n.toFixed(1)}%`)
 
 export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { project, tree, treeLoading, setTree, reloadTree } = useProjects()
@@ -33,13 +29,6 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [picked, setPicked] = useState<{ roomId?: string; ids: Set<string> }>({ ids: new Set() })
   const { toast, node: toastNode } = useToast()
   const { confirm, modal } = useConfirm()
-  // Approved Price Master records drive Cost Impact (#84136 AC-04). Loaded once per visit.
-  const [prices, setPrices] = useState<PriceRecord[]>([])
-  useEffect(() => {
-    let alive = true
-    listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch(() => undefined)
-    return () => { alive = false }
-  }, [])
 
   const depts = useMemo(() => [...tree.departments].sort((a, b) => a.departmentName.localeCompare(b.departmentName) || a.floor.localeCompare(b.floor)), [tree.departments])
   const roomsByDept = useMemo(() => {
@@ -272,12 +261,12 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
                             onChange={(e) => togglePick(active.map((l) => l.id), e.target.checked)} disabled={clearing} />
                         </th>
                         <th>Equipment</th><th>Basis</th><th className="r">Standardized Qty</th><th className="r">Required Qty</th>
-                        <th className="r">Variance</th><th className="r">Variance %</th><th className="r">Cost Impact</th><th />
+                        <th />
                       </tr>
                     </thead>
                     <tbody>
                       {active.map((l) => (
-                        <LineRow key={l.id} line={l} price={latestApproved(prices, l.refId, project.priceLockDate)} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }}
+                        <LineRow key={l.id} line={l} onSpecs={() => setSpecsLine(l)} onError={(m) => { toast(m); reloadTree() }}
                           picked={pickedIds.has(l.id)} onPick={(on) => togglePick([l.id], on)} pickDisabled={clearing} />
                       ))}
                     </tbody>
@@ -370,9 +359,9 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   )
 }
 
-/** One planned line. Required Qty edits recalculate variance immediately and save shortly after. */
-function LineRow({ line, price, onSpecs, onError, picked, onPick, pickDisabled }: {
-  line: EquipmentLine; price?: PriceRecord; onSpecs: () => void; onError: (msg: string) => void
+/** One planned line. Required Qty edits update the plan immediately and save shortly after. */
+function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {
+  line: EquipmentLine; onSpecs: () => void; onError: (msg: string) => void
   picked: boolean; onPick: (on: boolean) => void; pickDisabled: boolean
 }) {
   const { setTree } = useProjects()
@@ -405,8 +394,6 @@ function LineRow({ line, price, onSpecs, onError, picked, onPick, pickDisabled }
   // While not editing, show the stored value (it can change from a bed-count recalculation).
   const shown = editing ? draft : String(line.requiredQty)
   const invalid = shown.trim() === '' || !Number.isInteger(Number(shown)) || Number(shown) < 0
-  const vr = variance(line)
-  const tone = !vr ? '' : vr.qty > 0 ? ' up' : vr.qty < 0 ? ' down' : ''
 
   return (
     <tr className={picked ? 'picked' : undefined}>
@@ -432,13 +419,6 @@ function LineRow({ line, price, onSpecs, onError, picked, onPick, pickDisabled }
           aria-label={`Required Qty for ${line.name}`}
         />
         {saving && <div className="cell-sub">Saving…</div>}
-      </td>
-      <td className={`r variance${tone}`}>{vr ? fmtSigned(vr.qty) : '—'}</td>
-      <td className={`r variance${tone}`}>{vr ? fmtPct(vr.pct) : '—'}</td>
-      <td className="r nowrap">
-        {price
-          ? <span title={`${line.requiredQty} × ${money(price.landed, price.currency)} (latest approved, ${price.priceDate})`}>{money(line.requiredQty * price.landed, price.currency)}</span>
-          : <span className="cell-sub">{line.refId ? 'No approved price' : 'Manual line — no reference price'}</span>}
       </td>
       <td className="r"><button className="btn btn-ghost" onClick={onSpecs} title="View Specs & MEP"><Wrench /> Specs &amp; MEP</button></td>
     </tr>

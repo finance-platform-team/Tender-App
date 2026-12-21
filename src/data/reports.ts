@@ -2,7 +2,7 @@
 import type { Project, ProjectTree } from './types'
 import type { Budget } from './budget'
 import { mepForLine, type Mep } from './workspace'
-import { ApprovalStatus, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
+import { approvalLabel, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
 import type { Cell, Sheet } from '../lib/xlsx'
 
 export type ReportType = 'boq' | 'specs' | 'requirements' | 'summary'
@@ -87,7 +87,7 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
   const p = c.project
   const files = c.tree.sourceFiles.length
   const meta: ReportRow[] = [
-    { kind: 'meta', cells: ['Design Intake', [label(ApprovalStatus, p.approvalStatus) || 'No approval status', p.designRevision ? `Design Revision ${p.designRevision}` : 'No design revision', `${files} source file${files === 1 ? '' : 's'}`].join(' · ')] },
+    { kind: 'meta', cells: ['Project Setup', [approvalLabel(p.approvalStatus), p.designRevision ? `Design Revision ${p.designRevision}` : 'No design revision', `${files} source file${files === 1 ? '' : 's'}`].join(' · ')] },
   ]
 
   if (view === 'room') {

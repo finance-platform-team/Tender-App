@@ -1,6 +1,6 @@
 import { Construction, RefreshCw } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { label, ApprovalStatus } from '../data/choices'
+import { approvalLabel } from '../data/choices'
 import type { ScreenMeta } from '../screens'
 import { PAGE_ICONS } from '../components/pageIcons'
 import { StatusPill } from '../components/ui'
@@ -27,7 +27,7 @@ export function ScreenPlaceholder({ meta }: { meta: ScreenMeta }) {
       {error && <div className="form-error" role="alert">Couldn't load data from Dataverse. {error}</div>}
 
       <div className="kpis">
-        <Kpi label="Project" value={projectsLoading ? '…' : project?.name ?? '—'} ctx={project ? label(ApprovalStatus, project.approvalStatus) || 'No approval status' : 'No project selected'} />
+        <Kpi label="Project" value={projectsLoading ? '…' : project?.name ?? '—'} ctx={project ? approvalLabel(project.approvalStatus) : 'No project selected'} />
         <Kpi label="Departments" value={treeLoading ? '…' : String(tree.departments.length)} />
         <Kpi label="Rooms" value={treeLoading ? '…' : String(tree.rooms.length)} />
         <Kpi label="Equipment lines" value={treeLoading ? '…' : String(active.length)} ctx={tree.lines.length > active.length ? `${tree.lines.length - active.length} removed` : undefined} />

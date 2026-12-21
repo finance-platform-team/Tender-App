@@ -49,7 +49,7 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
     tnd_hospital: input.hospital.trim(),
     tnd_creationdate: input.creationDate,
     tnd_designintakemode: input.mode === 'later' ? INTAKE.Later : INTAKE.Start,
-    tnd_approvalstatus: APPROVAL.Draft,
+    tnd_approvalstatus: APPROVAL.Pending,
   }
   if (input.country != null) rec.tnd_country = input.country
   if (input.projectType != null) rec.tnd_projecttype = input.projectType
@@ -72,7 +72,7 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
     creationDate: input.creationDate,
     designIntakeMode: rec.tnd_designintakemode as number,
     designRevision: (rec.tnd_designrevision as string | undefined) ?? '',
-    approvalStatus: APPROVAL.Draft,
+    approvalStatus: APPROVAL.Pending,
     sourceBaselineId: input.mode === 'baseline' ? input.baselineId : undefined,
   }
 
@@ -154,12 +154,11 @@ export interface ProjectSetupInput {
 }
 
 /**
- * The project's Price Lock Date after a status change: leaving Draft freezes Budget prices at that moment
- * (kept if already frozen); going back to Draft unfreezes them. Undefined means "leave as is".
+ * The project's Price Lock Date after a status change: marking the project Done freezes Budget prices at that
+ * moment (kept if already frozen); any other status (Pending) unfreezes them. Undefined means "leave as is".
  */
 export function nextPriceLock(current: { priceLockDate?: string }, nextStatus: number | undefined, now = new Date()): string | null | undefined {
-  const isDraft = nextStatus === APPROVAL.Draft || nextStatus == null
-  if (isDraft) return current.priceLockDate ? null : undefined
+  if (nextStatus !== APPROVAL.Done) return current.priceLockDate ? null : undefined
   return current.priceLockDate ? undefined : now.toISOString()
 }
 

@@ -88,7 +88,7 @@ export const withinLock = (p: Pick<PriceRecord, 'approvedOn' | 'createdOn'>, loc
 
 /**
  * SRS 6.4: the most recent Price Date among Approved records for a reference wins.
- * With a lockDate (project out of Draft), prices approved after it are ignored, so Price Master changes
+ * With a lockDate (project marked Done), prices approved after it are ignored, so Price Master changes
  * no longer move that project's Budget.
  */
 export function latestApproved(prices: PriceRecord[], refId: string | undefined, lockDate?: string): PriceRecord | undefined {

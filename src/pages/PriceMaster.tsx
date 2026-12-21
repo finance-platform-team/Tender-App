@@ -8,7 +8,7 @@ import { useProjects } from '../data/projectStore'
 import { listAllReferences } from '../data/reference'
 import type { Reference } from '../data/workspace'
 import {
-  Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
+  Currency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
 } from '../data/choices'
 import {
   MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
@@ -427,7 +427,7 @@ function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved 
           </select>
         </Field>
         <Field label="Source Type" required>
-          <ChoiceSelect value={f.source} onChange={(v) => { set('source', v); set('offer', '') }} map={PriceSourceType} />
+          <ChoiceSelect value={f.source} onChange={(v) => { set('source', v); set('offer', '') }} map={ManualPriceSource} />
         </Field>
         {offerSource && (
           <Field label="Related Offer" required>

@@ -14,7 +14,7 @@ export interface Project {
   designRevision: string
   approvalStatus?: number
   sourceBaselineId?: string
-  /** Set when the project leaves Draft: Budget only uses prices approved up to this moment (ISO date-time). */
+  /** Set when the project is marked Done: Budget only uses prices approved up to this moment (ISO date-time). */
   priceLockDate?: string
 }
 

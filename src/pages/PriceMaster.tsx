@@ -393,13 +393,23 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
   const preset = fixedKey ? subjects.find((s) => s.key === fixedKey) : undefined
   const [f, setF] = useState({
     ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100001), price: '', date: today(),
-    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '',
+    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '', egp: '', rate: '',
   })
   const [file, setFile] = useState<File>()
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
+  // Paid in EGP: Unit Price (in the chosen currency) = EGP amount ÷ EGP per 1 unit of that currency.
+  const convert = (k: 'egp' | 'rate', v: string) => {
+    setF((x) => {
+      const nx = { ...x, [k]: v }
+      const amount = Number(nx.egp), rate = Number(nx.rate)
+      if (nx.egp.trim() && nx.rate.trim() && amount > 0 && rate > 0) nx.price = String(Math.round((amount / rate) * 100) / 100)
+      return nx
+    })
+    setErr(undefined)
+  }
   const close = () => { if (!busy) onClose() }
 
   const sorted = useMemo(() => [...subjects].sort((a, b) => a.dept.localeCompare(b.dept) || a.name.localeCompare(b.name)), [subjects])
@@ -494,6 +504,17 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
           <Field label="Unit Price" required><input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
           <Field label="Price Date" required><input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
         </div>
+        {f.currency !== '932100000' && (
+          <div className="form-row">
+            <Field label="Paid in EGP" hint={`Optional. Fills the Unit Price in ${Currency[Number(f.currency)]}.`}>
+              <input className="input" type="number" min={0} step="any" value={f.egp} onChange={(e) => convert('egp', e.target.value)} placeholder="EGP amount" />
+            </Field>
+            <Field label={`${Currency[Number(f.currency)]} Rate`}
+              hint={Number(f.egp) > 0 && Number(f.rate) > 0 ? `${Number(f.egp).toLocaleString()} ÷ ${f.rate} = ${f.price} ${Currency[Number(f.currency)]}` : `EGP per 1 ${Currency[Number(f.currency)]}`}>
+              <input className="input" type="number" min={0} step="any" value={f.rate} onChange={(e) => convert('rate', e.target.value)} placeholder="e.g. 50" />
+            </Field>
+          </div>
+        )}
         <div className="form-row">
           <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
           <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>

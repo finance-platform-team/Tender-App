@@ -354,6 +354,23 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .ws-tree-head { padding: 14px 16px 8px; letter-spacing: .1em; }
 .ws-node.dept svg { color: var(--primary); }
 .ws-detail .table-card > .card-head { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, transparent), transparent); }
+/* Add Department: New / Copy from another project */
+.dept-mode { margin-bottom: 18px; width: fit-content; max-width: 100%; }
+.copy-pick { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.copy-pick-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: color-mix(in srgb, var(--accent) 5%, transparent); border-bottom: 1px solid var(--line); }
+.copy-pick-head .btn { margin-left: auto; }
+.copy-rooms { list-style: none; margin: 0; padding: 6px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.copy-rooms > li { border-radius: 10px; }
+.copy-rooms > li.on { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.copy-room { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.copy-room > svg { width: 16px; height: 16px; color: var(--accent); flex-shrink: 0; }
+.copy-room-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.copy-room-name b { font-family: var(--font-head); font-size: 13.5px; }
+.copy-room .btn { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.copy-lines { list-style: none; margin: 0 0 8px 46px; padding: 0; display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--line); }
+.copy-lines label { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.copy-lines label:hover { background: var(--row-hover); }
+.copy-lines label > span:nth-of-type(1) { flex: 1; min-width: 0; }
 .ws-inactive { border-top: 1px dashed var(--line); margin-top: 6px; padding: 6px; }
 .ws-inactive-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: transparent;

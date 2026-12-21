@@ -5,7 +5,7 @@ import {
 } from '../generated'
 import { APPROVAL } from './choices'
 import { bind, loadProjectTree, unwrap } from './repo'
-import type { Project, SourceFile } from './types'
+import type { EquipmentLine, Project, ProjectDepartment, Room, SourceFile } from './types'
 import { listMeps, saveMep, type Mep } from './workspace'
 
 // Dataverse sets owner and state on create; the generated Base types still list them as required.
@@ -88,15 +88,43 @@ async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<v
 /** AC-04: copies departments, rooms and equipment lines only; offers and evaluations are not copied. */
 async function copyTree(fromProjectId: string, toProjectId: string, onProgress?: (msg: string) => void) {
   const src = await loadProjectTree(fromProjectId)
+  await copyParts(src, toProjectId, (done, total) => onProgress?.(`Copying baseline structure… ${done} of ${total}`))
+}
+
+/**
+ * Copies one department from another project into this one, with only the rooms and equipment lines
+ * the planner picked. Quantities (Standardized and Required) are copied as they are; a new label
+ * can tell the copy apart. Manual lines bring their MEP requirements.
+ */
+export async function copyDepartment(
+  toProjectId: string,
+  src: { department: ProjectDepartment; rooms: Room[]; lines: EquipmentLine[] },
+  label: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ department: ProjectDepartment; rooms: Room[]; lines: EquipmentLine[] }> {
+  const res = await copyParts(
+    { departments: [{ ...src.department, label: label.trim() }], rooms: src.rooms, lines: src.lines.filter((l) => !l.isRemoved) },
+    toProjectId, onProgress,
+  )
+  return { department: res.departments[0], rooms: res.rooms, lines: res.lines }
+}
+
+/** Creates the given departments, their rooms and lines under toProjectId; returns the created records. */
+async function copyParts(
+  src: { departments: ProjectDepartment[]; rooms: Room[]; lines: EquipmentLine[] },
+  toProjectId: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ departments: ProjectDepartment[]; rooms: Room[]; lines: EquipmentLine[] }> {
   const deptMap = new Map<string, string>()
   const roomMap = new Map<string, string>()
+  const out = { departments: [] as ProjectDepartment[], rooms: [] as Room[], lines: [] as EquipmentLine[] }
   let done = 0
   const total = src.departments.length + src.rooms.length + src.lines.length
-  const tick = () => onProgress?.(`Copying baseline structure… ${++done} of ${total}`)
+  const tick = () => onProgress?.(++done, total)
 
   await inBatches(src.departments, 5, async (d) => {
     const rec: Record<string, unknown> = {
-      tnd_name: d.departmentName,
+      tnd_name: [d.departmentName, d.label].filter(Boolean).join(' – ').slice(0, 100),
       tnd_floor: d.floor || undefined,
       tnd_departmentlabel: d.label || undefined,
       'tnd_Project@odata.bind': bind(ES.projects, toProjectId),
@@ -104,6 +132,7 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     }
     const r = unwrap(await Tnd_projectdepartmentsService.create(asCreate(Tnd_projectdepartmentsService, rec)), `Copy department ${d.departmentName}`)
     deptMap.set(d.id, r.tnd_projectdepartmentid)
+    out.departments.push({ ...d, id: r.tnd_projectdepartmentid, projectId: toProjectId })
     tick()
   })
   await inBatches(src.rooms, 5, async (room) => {
@@ -118,6 +147,7 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     }
     const r = unwrap(await Tnd_roomsService.create(asCreate(Tnd_roomsService, rec)), `Copy room ${room.roomMark}`)
     roomMap.set(room.id, r.tnd_roomid)
+    out.rooms.push({ ...room, id: r.tnd_roomid, projectDepartmentId: pd })
     tick()
   })
   // Manual lines carry their own MEP record; copy it with the line.
@@ -143,8 +173,10 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     const created = unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
     const mep = l.equipmentId ? undefined : manualMeps.get(`line:${l.id}`)
     if (mep) await saveMep({ lineId: created.tnd_roomequipmentlineid }, l.name, mep)
+    out.lines.push({ ...l, id: created.tnd_roomequipmentlineid, roomId })
     tick()
   })
+  return out
 }
 
 export interface ProjectSetupInput {

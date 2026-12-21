@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Boxes, Building, Check, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench, X } from 'lucide-react'
-import { listDepartmentMasters } from '../../data/repo'
+import { Boxes, Building, Check, Copy, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench, X } from 'lucide-react'
+import { listDepartmentMasters, loadProjectTree } from '../../data/repo'
+import { useProjects } from '../../data/projectStore'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
   EMPTY_MEP, MAX_BEDS, getMep, getMepRecord, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
 } from '../../data/workspace'
-import { deptTitle, type DepartmentMaster, type EquipmentLine, type ProjectDepartment, type Room } from '../../data/types'
+import { deptTitle, type DepartmentMaster, type EquipmentLine, type ProjectDepartment, type ProjectTree, type Room } from '../../data/types'
 import { Drawer, EmptyState, StatusPill } from '../../components/ui'
 import { ChoiceSelect, Field } from '../../components/form'
 import { MepFields } from '../../components/MepFields'
@@ -14,10 +15,36 @@ const errText = (e: unknown) => (e as Error).message
 
 /* ---------- FR-04a: add department ---------- */
 
-export function DepartmentDrawer({ open, existing, onClose, onSave }: {
+type CopySource = { department: ProjectDepartment; rooms: Room[]; lines: EquipmentLine[] }
+
+export function DepartmentDrawer({ open, existing, onClose, onSave, onCopy }: {
   open: boolean; existing: ProjectDepartment[]; onClose: () => void
   onSave: (master: DepartmentMaster, floor: string, label: string) => Promise<void>
+  /** Copy mode: creates the department from another project with the picked rooms and lines. */
+  onCopy: (src: CopySource, label: string, progress: (done: number, total: number) => void) => Promise<void>
 }) {
+  const [mode, setMode] = useState<'new' | 'copy'>('new')
+  return (
+    <Drawer open={open} title="Add Department" icon={<Building />} wide={mode === 'copy'} onClose={onClose} footer={<>
+      <button className="btn" type="button" onClick={onClose}>Cancel</button>
+      <button className="btn btn-primary" type="submit" form="dept-form">{mode === 'copy' ? <><Copy /> Copy Department</> : 'Save'}</button>
+    </>}>
+      <div className="segmented dept-mode" role="tablist" aria-label="How to add the department">
+        <button type="button" role="tab" aria-selected={mode === 'new'} className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>New department</button>
+        <button type="button" role="tab" aria-selected={mode === 'copy'} className={mode === 'copy' ? 'on' : ''} onClick={() => setMode('copy')}>Copy from another project</button>
+      </div>
+      {mode === 'new'
+        ? <NewDepartmentForm existing={existing} onSave={onSave} onDone={onClose} />
+        : <CopyDepartmentForm existing={existing} onCopy={onCopy} onDone={onClose} />}
+    </Drawer>
+  )
+}
+
+function NewDepartmentForm({ existing, onSave, onDone }: {
+  existing: ProjectDepartment[]; onSave: (master: DepartmentMaster, floor: string, label: string) => Promise<void>; onDone: () => void
+}) {
+  void onDone
+  const open = true
   const [masters, setMasters] = useState<DepartmentMaster[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [deptId, setDeptId] = useState('')
@@ -34,8 +61,6 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
   }, [open, masters])
 
   const reset = () => { setDeptId(''); setFloor(''); setTag(''); setErr(undefined) }
-  const close = () => { if (busy) return; reset(); onClose() }
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const m = masters?.find((x) => x.id === deptId)
@@ -49,11 +74,7 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
   }
 
   return (
-    <Drawer open={open} title="Add Department" icon={<Building />} onClose={close} footer={<>
-      <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
-      <button className="btn btn-primary" type="submit" form="dept-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-    </>}>
-      <form id="dept-form" className="form-grid" onSubmit={submit} noValidate>
+      <form id="dept-form" className="form-grid" onSubmit={submit} noValidate aria-busy={busy}>
         <Field label="Department Name" required hint="From the governed department list (System Tag: Tender).">
           <select className="input" value={deptId} onChange={(e) => { setDeptId(e.target.value); setErr(undefined) }} disabled={!masters}>
             <option value="">{masters ? 'Select a department…' : loadErr ? 'Could not load departments' : 'Loading…'}</option>
@@ -66,9 +87,155 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
         <Field label="Floor" hint='For example "2nd Floor"'>
           <input className="input" value={floor} onChange={(e) => { setFloor(e.target.value); setErr(undefined) }} maxLength={50} />
         </Field>
+        {busy && <div className="field-hint">Saving…</div>}
         {(err || loadErr) && <div className="form-error" role="alert">{err ?? loadErr}</div>}
       </form>
-    </Drawer>
+  )
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * Copy a department from another project: pick the project, the department, then tick the rooms and,
+ * inside each room, the equipment lines to bring. Quantities are copied as they are.
+ */
+function CopyDepartmentForm({ existing, onCopy, onDone }: {
+  existing: ProjectDepartment[]
+  onCopy: (src: CopySource, label: string, progress: (done: number, total: number) => void) => Promise<void>
+  onDone: () => void
+}) {
+  const { projects, project } = useProjects()
+  const others = projects.filter((p) => p.id !== project?.id)
+  const [srcId, setSrcId] = useState('')
+  const [src, setSrc] = useState<{ id: string; tree?: ProjectTree; error?: string }>()
+  const [deptId, setDeptId] = useState('')
+  const [rooms, setRooms] = useState<Set<string>>(new Set())
+  const [lines, setLines] = useState<Set<string>>(new Set())
+  const [openRooms, setOpenRooms] = useState<Set<string>>(new Set())
+  const [tag, setTag] = useState('')
+  const [err, setErr] = useState<string>()
+  const [progress, setProgress] = useState<string>()
+
+  const pickProject = (id: string) => {
+    setSrcId(id); setDeptId(''); setErr(undefined)
+    if (!id) { setSrc(undefined); return }
+    setSrc({ id })
+    loadProjectTree(id)
+      .then((tree) => setSrc((s) => (s?.id === id ? { id, tree } : s)))
+      .catch((e) => setSrc((s) => (s?.id === id ? { id, error: errText(e) } : s)))
+  }
+  const tree = src?.id === srcId ? src.tree : undefined
+  const dept = tree?.departments.find((d) => d.id === deptId)
+  const deptRooms = tree ? tree.rooms.filter((r) => r.projectDepartmentId === deptId).sort((a, b) => a.roomMark.localeCompare(b.roomMark, undefined, { numeric: true })) : []
+  const roomLines = (roomId: string) => (tree?.lines ?? []).filter((l) => l.roomId === roomId && !l.isRemoved)
+
+  const pickDept = (id: string) => {
+    setDeptId(id); setErr(undefined)
+    const d = tree?.departments.find((x) => x.id === id)
+    setTag(d?.label ?? '')
+    // Everything ticked to start with; the planner unticks what to leave behind.
+    const rs = tree ? tree.rooms.filter((r) => r.projectDepartmentId === id) : []
+    setRooms(new Set(rs.map((r) => r.id)))
+    setLines(new Set((tree?.lines ?? []).filter((l) => rs.some((r) => r.id === l.roomId) && !l.isRemoved).map((l) => l.id)))
+    setOpenRooms(new Set())
+  }
+  const toggle = (set: Set<string>, id: string, on: boolean) => { const n = new Set(set); if (on) n.add(id); else n.delete(id); return n }
+  const toggleRoom = (r: Room, on: boolean) => {
+    setRooms((s) => toggle(s, r.id, on))
+    setLines((s) => { const n = new Set(s); for (const l of roomLines(r.id)) { if (on) n.add(l.id); else n.delete(l.id) } return n })
+  }
+
+  const chosenRooms = deptRooms.filter((r) => rooms.has(r.id))
+  const chosenLines = chosenRooms.flatMap((r) => roomLines(r.id).filter((l) => lines.has(l.id)))
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!dept) { setErr('Choose the project and the department to copy'); return }
+    if (existing.some((d) => d.departmentId === dept.departmentId && same(d.floor, dept.floor) && same(d.label, tag))) {
+      setErr(`${[dept.departmentName, tag.trim()].filter(Boolean).join(' – ')} is already in this project. Give the copy a different label.`); return
+    }
+    setProgress('Copying…')
+    try {
+      await onCopy({ department: dept, rooms: chosenRooms, lines: chosenLines }, tag, (d, t) => setProgress(`Copying… ${d} of ${t}`))
+      onDone()
+    } catch (ex) { setErr(errText(ex)) } finally { setProgress(undefined) }
+  }
+
+  return (
+    <form id="dept-form" className="form-grid" onSubmit={submit} noValidate aria-busy={!!progress}>
+      <div className="form-row">
+        <Field label="From project" required>
+          <select className="input" value={srcId} onChange={(e) => pickProject(e.target.value)} disabled={!!progress}>
+            <option value="">{others.length ? 'Select a project…' : 'No other projects'}</option>
+            {others.map((p) => <option key={p.id} value={p.id}>{p.name}{p.code ? ` (${p.code})` : ''}</option>)}
+          </select>
+        </Field>
+        <Field label="Department" required>
+          <select className="input" value={deptId} onChange={(e) => pickDept(e.target.value)} disabled={!tree || !!progress}>
+            <option value="">{!srcId ? 'Choose the project first' : src?.error ? 'Could not load the project' : !tree ? 'Loading…' : tree.departments.length ? 'Select a department…' : 'This project has no departments'}</option>
+            {tree?.departments.map((d) => <option key={d.id} value={d.id}>{deptTitle(d)}{d.floor ? ` · ${d.floor}` : ''}</option>)}
+          </select>
+        </Field>
+      </div>
+
+      {dept && (
+        <>
+          <Field label="Label for the copy" hint="Optional. Tells this copy apart from the same department already in the project.">
+            <input className="input" value={tag} onChange={(e) => { setTag(e.target.value); setErr(undefined) }} maxLength={100} disabled={!!progress} />
+          </Field>
+
+          <div className="copy-pick">
+            <div className="copy-pick-head">
+              <b>Rooms and equipment to copy</b>
+              <span className="cell-sub">{chosenRooms.length} of {deptRooms.length} rooms · {chosenLines.length} lines</span>
+              <button type="button" className="btn btn-ghost" disabled={!!progress}
+                onClick={() => (chosenRooms.length === deptRooms.length ? deptRooms.forEach((r) => toggleRoom(r, false)) : deptRooms.forEach((r) => toggleRoom(r, true)))}>
+                {chosenRooms.length === deptRooms.length ? 'Untick all' : 'Tick all'}
+              </button>
+            </div>
+            {deptRooms.length === 0 && <div className="dropdown-empty">This department has no rooms. Only the department will be copied.</div>}
+            <ul className="copy-rooms">
+              {deptRooms.map((r) => {
+                const ls = roomLines(r.id)
+                const picked = ls.filter((l) => lines.has(l.id)).length
+                const isOpen = openRooms.has(r.id)
+                return (
+                  <li key={r.id} className={rooms.has(r.id) ? 'on' : ''}>
+                    <div className="copy-room">
+                      <input type="checkbox" className="pick" checked={rooms.has(r.id)} onChange={(e) => toggleRoom(r, e.target.checked)} disabled={!!progress} aria-label={`Copy room ${r.roomMark}`} />
+                      <DoorOpen />
+                      <span className="copy-room-name"><b>{r.roomMark}</b><span className="cell-sub">{r.beds} bed{r.beds === 1 ? '' : 's'}{r.remarkableSpot ? ` · ${r.remarkableSpot}` : ''}</span></span>
+                      <span className="cell-sub">{rooms.has(r.id) ? `${picked} of ${ls.length} lines` : 'Not copied'}</span>
+                      {ls.length > 0 && rooms.has(r.id) && (
+                        <button type="button" className="btn btn-ghost" onClick={() => setOpenRooms((s) => toggle(s, r.id, !s.has(r.id)))} aria-expanded={isOpen}>
+                          {isOpen ? 'Hide' : 'Choose'} equipment
+                        </button>
+                      )}
+                    </div>
+                    {isOpen && rooms.has(r.id) && (
+                      <ul className="copy-lines">
+                        {ls.map((l) => (
+                          <li key={l.id}>
+                            <label>
+                              <input type="checkbox" className="pick" checked={lines.has(l.id)} onChange={(e) => setLines((s) => toggle(s, l.id, e.target.checked))} disabled={!!progress} />
+                              <span>{l.name}{!l.refId && <> <StatusPill tone="info">Manual</StatusPill></>}</span>
+                              <span className="cell-sub">Required {l.requiredQty}{l.refId ? ` · Std ${l.standardizedQty}` : ''}</span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        </>
+      )}
+
+      {progress && <div className="field-hint" role="status">{progress}</div>}
+      {(err || src?.error) && <div className="form-error" role="alert">{err ?? src?.error}</div>}
+    </form>
   )
 }
 

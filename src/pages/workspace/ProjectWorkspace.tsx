@@ -7,6 +7,7 @@ import {
   addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, listInactive, setDepartmentActive, setRoomActive,
 } from '../../data/workspace'
 import { deptTitle, type EquipmentLine, type ProjectDepartment, type Room } from '../../data/types'
+import { copyDepartment } from '../../data/writes'
 import type { PageId } from '../../screens'
 import { EmptyState, StatusPill } from '../../components/ui'
 import { useConfirm, useToast } from '../../components/hooks'
@@ -87,6 +88,14 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
     setSel({ kind: 'dept', id: d.id })
     close()
     toast('Department added')
+  }
+
+  const onCopyDept = async (src: { department: ProjectDepartment; rooms: Room[]; lines: EquipmentLine[] }, label: string, progress: (done: number, total: number) => void) => {
+    const res = await copyDepartment(project.id, src, label, progress)
+    setTree((t) => ({ ...t, departments: [...t.departments, res.department], rooms: [...t.rooms, ...res.rooms], lines: [...t.lines, ...res.lines] }))
+    setSel(res.rooms[0] ? { kind: 'room', id: res.rooms[0].id } : { kind: 'dept', id: res.department.id })
+    close()
+    toast(`${deptTitle(res.department)} copied · ${res.rooms.length} room${res.rooms.length === 1 ? '' : 's'} · ${res.lines.length} line${res.lines.length === 1 ? '' : 's'}`)
   }
 
   const onSaveRoom = async (input: { roomMark: string; remarkableSpot: string; beds: number }) => {
@@ -388,7 +397,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
         </div>
       </div>
 
-      <DepartmentDrawer key={`d${panelKey}`} open={panel === 'dept'} existing={tree.departments} onClose={close} onSave={onAddDept} />
+      <DepartmentDrawer key={`d${panelKey}`} open={panel === 'dept'} existing={tree.departments} onClose={close} onSave={onAddDept} onCopy={onCopyDept} />
       <RoomDrawer
         key={`r${panelKey}`} open={panel === 'room-new' || panel === 'room-edit'}
         room={panel === 'room-edit' ? room : undefined} department={dept} existingRooms={tree.rooms} onClose={close}

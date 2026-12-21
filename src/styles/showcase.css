@@ -565,16 +565,18 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .rejected-warn b { color: var(--bad); }
 .rejected-warn ul { margin: 6px 0; padding-left: 18px; }
 
-/* ================= Dashboard: bento board (lime accent, rounded cards, pill bars, half gauge) ================= */
+/* ================= Dashboard: bento board in the app theme (rounded cards, pill bars, half gauge) ================= */
 .dash {
-  --dash-card: #ffffff; --dash-card-2: #f3f6f2; --dash-line: #e3e9e4; --dash-ink: #141a17; --dash-muted: #6b7a73;
-  --dash-lime: #d4f36b; --dash-lime-ink: #151b0f; --dash-lime-strong: #8fb51b; --dash-purple: #8b7bf0; --dash-track: #e8eee9;
-  --dash-hatch: color-mix(in srgb, var(--dash-lime-strong) 55%, transparent);
+  --dash-card: var(--card); --dash-card-2: color-mix(in srgb, var(--accent) 6%, var(--card)); --dash-line: var(--line); --dash-ink: var(--ink); --dash-muted: var(--muted);
+  --dash-lime: var(--accent); --dash-lime-ink: #ffffff; --dash-lime-strong: var(--accent); --dash-purple: var(--info);
+  --dash-track: color-mix(in srgb, var(--muted) 18%, transparent); --dash-hatch: color-mix(in srgb, var(--accent) 45%, transparent);
 }
-:root[data-theme="dark"] .dash {
-  --dash-card: #232625; --dash-card-2: #2b2f2d; --dash-line: #343937; --dash-ink: #f1f4f2; --dash-muted: #9aa5a0;
-  --dash-lime-strong: #d4f36b; --dash-purple: #9b8cff; --dash-track: #343937; --dash-hatch: color-mix(in srgb, var(--dash-lime) 45%, transparent);
-}
+:root[data-theme="dark"] .dash { --dash-lime-ink: #0f1715; }
+.dash .dash-badge { background: var(--accent-bg); color: var(--accent); }
+.dash .dash-kpi.featured { background: var(--grad-primary); }
+.dash .dash-kpi.featured .dash-badge { background: color-mix(in srgb, var(--dash-lime-ink) 18%, transparent); color: var(--dash-lime-ink); }
+.dash .pill-col.top .pill { background: var(--grad-primary); }
+.dash .pill-col.top .pill-dot { background: var(--card); border-color: var(--accent); }
 .dash-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .dash-card { background: var(--dash-card); color: var(--dash-ink); border: 1px solid var(--dash-line); border-radius: 26px; padding: 22px; min-width: 0;
   box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(16,36,30,.06); }

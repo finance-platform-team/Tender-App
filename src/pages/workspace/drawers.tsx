@@ -5,7 +5,7 @@ import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/ch
 import {
   EMPTY_MEP, MAX_BEDS, getMep, getMepRecord, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
 } from '../../data/workspace'
-import type { DepartmentMaster, EquipmentLine, ProjectDepartment, Room } from '../../data/types'
+import { deptTitle, type DepartmentMaster, type EquipmentLine, type ProjectDepartment, type Room } from '../../data/types'
 import { Drawer, EmptyState, StatusPill } from '../../components/ui'
 import { ChoiceSelect, Field } from '../../components/form'
 import { MepFields } from '../../components/MepFields'
@@ -16,12 +16,13 @@ const errText = (e: unknown) => (e as Error).message
 
 export function DepartmentDrawer({ open, existing, onClose, onSave }: {
   open: boolean; existing: ProjectDepartment[]; onClose: () => void
-  onSave: (master: DepartmentMaster, floor: string) => Promise<void>
+  onSave: (master: DepartmentMaster, floor: string, label: string) => Promise<void>
 }) {
   const [masters, setMasters] = useState<DepartmentMaster[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [deptId, setDeptId] = useState('')
   const [floor, setFloor] = useState('')
+  const [tag, setTag] = useState('')
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
 
@@ -32,16 +33,19 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
     return () => { alive = false }
   }, [open, masters])
 
-  const close = () => { if (busy) return; setDeptId(''); setFloor(''); setErr(undefined); onClose() }
+  const reset = () => { setDeptId(''); setFloor(''); setTag(''); setErr(undefined) }
+  const close = () => { if (busy) return; reset(); onClose() }
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const m = masters?.find((x) => x.id === deptId)
     if (!m) { setErr('Enter a department name to continue'); return } // AC-02
-    if (existing.some((d) => d.departmentId === m.id && d.floor.trim().toLowerCase() === floor.trim().toLowerCase())) {
-      setErr(`${m.name}${floor.trim() ? ` on ${floor.trim()}` : ''} is already in this project`); return
+    // The same department may appear more than once when the floor or the label tells them apart.
+    if (existing.some((d) => d.departmentId === m.id && same(d.floor, floor) && same(d.label, tag))) {
+      setErr(`${[m.name, tag.trim()].filter(Boolean).join(' – ')}${floor.trim() ? ` on ${floor.trim()}` : ''} is already in this project. Give it a different label or floor.`); return
     }
     setBusy(true)
-    try { await onSave(m, floor); setDeptId(''); setFloor(''); setErr(undefined) } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
+    try { await onSave(m, floor, tag); reset() } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
   }
 
   return (
@@ -56,8 +60,11 @@ export function DepartmentDrawer({ open, existing, onClose, onSave }: {
             {masters?.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </Field>
+        <Field label="Label" hint='Optional. Tells two of the same department apart, e.g. "East Wing" or "Pediatric".'>
+          <input className="input" value={tag} onChange={(e) => { setTag(e.target.value); setErr(undefined) }} maxLength={100} />
+        </Field>
         <Field label="Floor" hint='For example "2nd Floor"'>
-          <input className="input" value={floor} onChange={(e) => setFloor(e.target.value)} maxLength={50} />
+          <input className="input" value={floor} onChange={(e) => { setFloor(e.target.value); setErr(undefined) }} maxLength={50} />
         </Field>
         {(err || loadErr) && <div className="form-error" role="alert">{err ?? loadErr}</div>}
       </form>
@@ -123,7 +130,7 @@ function AddRoomsDrawer({ open, department, existingRooms, onClose, onAdd, onDon
       const beds = Number(r.beds)
       if (r.beds.trim() === '' || !Number.isInteger(beds) || beds < 0 || beds > MAX_BEDS) { setErr(`${label} (${mark}): bed count must be between 0 and 300`); return } // AC-02/03
       const k = mark.toLowerCase()
-      if (taken.has(k)) { setErr(`${mark} already exists in ${department?.departmentName ?? 'this department'}`); return }
+      if (taken.has(k)) { setErr(`${mark} already exists in ${department ? deptTitle(department) : 'this department'}`); return }
       if (seen.has(k)) { setErr(`${mark} is entered twice`); return }
       seen.add(k)
     }
@@ -143,7 +150,7 @@ function AddRoomsDrawer({ open, department, existingRooms, onClose, onAdd, onDon
 
   const count = rows.filter((r) => r.mark.trim()).length
   return (
-    <Drawer open={open} title={`Add Rooms${department ? ` to ${department.departmentName}` : ''}`} icon={<DoorOpen />} onClose={close} footer={<>
+    <Drawer open={open} title={`Add Rooms${department ? ` to ${deptTitle(department)}` : ''}`} icon={<DoorOpen />} onClose={close} footer={<>
       <button className="btn" type="button" onClick={close} disabled={busy}>Cancel</button>
       <button className="btn btn-primary" type="submit" form="room-form" disabled={busy}>
         {busy ? 'Saving…' : count > 1 ? `Save ${count} Rooms` : 'Save'}
@@ -316,14 +323,14 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const factor = Number(f.factor)
-    if (!f.name.trim() || !f.type) { setErr('Complete equipment name and type'); return }
+    if (!f.name.trim()) { setErr('Enter the equipment name'); return }
     if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
     const dp = mep.value.dataPoints
     if (dp != null && !(Number.isInteger(dp) && dp >= 0)) { setErr('Data Points must be a whole number, 0 or more'); return }
     setBusy(true)
     try {
       await onSave({
-        name: f.name, equipmentType: Number(f.type), quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
+        name: f.name, equipmentType: f.type ? Number(f.type) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
         essentiality: f.ess ? Number(f.ess) : undefined, brand: f.brand, model: f.model,
       }, mepChanged ? mep.value : undefined)
       setF(blank())
@@ -340,7 +347,7 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
       <form id="manual-form" className="form-grid" onSubmit={submit} noValidate>
         <p className="page-sub" style={{ margin: 0 }}>A manual line is not linked to the governed standard, so it has no Standardized Qty or variance.</p>
         <Field label="Equipment Name" required><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus /></Field>
-        <Field label="Equipment Type" required><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
+        <Field label="Equipment Type"><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>
           <Field label="Quantity / Ratio" hint={basisSame
@@ -350,10 +357,6 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
           </Field>
         </div>
         <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
-        <div className="form-row">
-          <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
-          <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
-        </div>
 
         <div className="form-section">
           <h3 className="section-title">MEP Requirements</h3>

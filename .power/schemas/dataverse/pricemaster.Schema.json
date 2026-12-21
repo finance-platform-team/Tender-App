@@ -410,6 +410,22 @@
           "x-ms-dataverse-type": "DecimalType",
           "x-ms-schema-name": "tnd_LandedUnitCost"
         },
+        "tnd_manualline": {
+          "type": "string",
+          "title": "Manual Line",
+          "x-ms-dataverse-attribute": "tnd_manualline",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_ManualLine"
+        },
+        "tnd_manuallinename": {
+          "type": "string",
+          "title": "tnd_manuallinename",
+          "x-ms-dataverse-attribute": "tnd_manuallinename",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_ManualLineName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "tnd_model": {
           "type": "string",
           "title": "Model",
@@ -492,20 +508,20 @@
           "x-ms-schema-name": "tnd_SourceType",
           "required": true,
           "enum": [
-            "Purchase Order",
-            "Market Benchmark",
             "Supply Chain Offer",
-            "Commercial Offer"
+            "Commercial Offer",
+            "Purchase Order",
+            "Market Benchmark"
           ],
           "x-ms-enum-values": [
-            932100000,
-            932100001,
             932100002,
-            932100003
+            932100003,
+            932100000,
+            932100001
           ],
           "Color": [
-            null,
-            null,
+            "#0000ff",
+            "#0000ff",
             null,
             null
           ],

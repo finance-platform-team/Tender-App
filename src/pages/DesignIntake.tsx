@@ -17,6 +17,9 @@ import { useToast } from '../components/hooks'
 
 interface Props { onNavigate: (p: PageId) => void }
 
+/** New projects budget in USD unless the planner picks another currency. */
+const DEFAULT_CURRENCY = 932100001 // USD
+
 const approvalTone = (v?: number): Tone =>
   isDone(v) ? 'ok' : 'warn'
 
@@ -79,7 +82,7 @@ interface CreateProps { open: boolean; projects: Project[]; onClose: () => void;
 
 function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps) {
   const { setProjects, selectProject } = useProjects()
-  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: '', revision: '', baselineId: '' })
+  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: String(DEFAULT_CURRENCY), revision: '', baselineId: '' })
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState<string>()

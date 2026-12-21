@@ -9,6 +9,7 @@ import {
   listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
   type Access, type Answers, type Criterion, type Evaluation, type Offer, type UserRef,
 } from '../data/offers'
+import { deptTitle } from '../data/types'
 import type { PageId } from '../screens'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
@@ -53,7 +54,7 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
     return tree.lines.filter((l) => !l.isRemoved).map((l) => {
       const room = roomById.get(l.roomId)
       const dept = room ? deptById.get(room.projectDepartmentId) : undefined
-      return { id: l.id, refId: l.refId, name: l.name, label: `${l.name} — ${dept?.departmentName ?? ''} · ${room?.roomMark ?? ''}` }
+      return { id: l.id, refId: l.refId, name: l.name, label: `${l.name} — ${dept ? deptTitle(dept) : ''} · ${room?.roomMark ?? ''}` }
     }).sort((a, b) => a.label.localeCompare(b.label))
   }, [tree])
   const lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines])

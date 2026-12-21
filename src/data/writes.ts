@@ -98,6 +98,7 @@ async function copyTree(fromProjectId: string, toProjectId: string, onProgress?:
     const rec: Record<string, unknown> = {
       tnd_name: d.departmentName,
       tnd_floor: d.floor || undefined,
+      tnd_departmentlabel: d.label || undefined,
       'tnd_Project@odata.bind': bind(ES.projects, toProjectId),
       'tnd_Department@odata.bind': bind(ES.departments, d.departmentId),
     }

@@ -6,10 +6,10 @@ import {
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { activeLock, approvalLabel, isDone, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
-import { latestApproved, listPrices, type PriceRecord } from '../data/prices'
+import { listPrices, priceForLine, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
 import { listAllOffers, type Offer } from '../data/offers'
-import type { EquipmentLine } from '../data/types'
+import { deptTitle, type EquipmentLine } from '../data/types'
 import type { PageId } from '../screens'
 import { PAGE_ICONS } from '../components/pageIcons'
 import { EmptyState, StatusPill, type Tone } from '../components/ui'
@@ -51,14 +51,14 @@ export function Dashboard({ onNavigate }: Props) {
         const dept = room ? deptById.get(room.projectDepartmentId) : undefined
         const reasons = [
           ...(!l.refId ? ['No governed reference'] : []),
-          ...(prices && !latestApproved(prices, l.refId, project ? activeLock(project) : undefined) ? ['No approved price'] : []),
+          ...(prices && !priceForLine(prices, l, project ? activeLock(project) : undefined) ? ['No approved price'] : []),
         ]
-        return { line: l, room: room?.roomMark ?? '—', department: dept?.departmentName ?? '—', reasons }
+        return { line: l, room: room?.roomMark ?? '—', department: dept ? deptTitle(dept) : '—', reasons }
       })
       .filter((u) => u.reasons.length)
     const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
     const linked = active.filter((l) => l.refId).length
-    const priced = prices ? active.filter((l) => latestApproved(prices, l.refId, project ? activeLock(project) : undefined)).length : 0
+    const priced = prices ? active.filter((l) => priceForLine(prices, l, project ? activeLock(project) : undefined)).length : 0
     return { active, unresolved, beds, linked, priced }
   }, [tree, prices, project])
   const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])

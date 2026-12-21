@@ -7,11 +7,12 @@ import { listDepartmentMasters } from '../data/repo'
 import { useProjects } from '../data/projectStore'
 import { listAllReferences } from '../data/reference'
 import type { Reference } from '../data/workspace'
+import { deptTitle } from '../data/types'
 import {
   Currency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
 } from '../data/choices'
 import {
-  MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
+  MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, priceForLine, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
   type OfferRef, type PriceRecord,
 } from '../data/prices'
 import { TEMPLATE_CSV, importValidRows, parseCsv, validateRows, type ImportRow } from '../data/priceImport'
@@ -28,9 +29,26 @@ type Freshness = 'current' | 'old' | 'none'
 type StatusFilter = 'all' | Freshness | 'pending' | 'priced'
 type Scope = 'all' | 'project'
 
-/** One row per governed reference equipment, built from all its price records. */
+/**
+ * What a price can belong to: a governed reference equipment (shared by all projects) or one of the
+ * selected project's manual lines (no reference, so it is priced on its own).
+ */
+interface Subject {
+  key: string // 'ref:<id>' | 'line:<id>'
+  kind: 'ref' | 'line'
+  id: string
+  name: string
+  code: string
+  dept: string
+  brand: string
+  model: string
+}
+
+const subjectKey = (p: PriceRecord) => (p.lineId ? `line:${p.lineId}` : `ref:${p.refId}`)
+
+/** One row per subject, built from all its price records. */
 interface EquipmentRow {
-  ref: Reference
+  s: Subject
   dept: string
   records: PriceRecord[]
   latest?: PriceRecord
@@ -42,20 +60,20 @@ interface EquipmentRow {
 const freshnessOf = (p: PriceRecord | undefined, now: number): Freshness =>
   !p ? 'none' : now - Date.parse(p.priceDate) <= FRESH_DAYS * DAY ? 'current' : 'old'
 
-function buildEquipmentRows(refs: Reference[], prices: PriceRecord[], deptName: (id: string) => string, now = Date.now()): EquipmentRow[] {
-  const byRef = new Map<string, PriceRecord[]>()
-  for (const p of prices) byRef.set(p.refId, [...(byRef.get(p.refId) ?? []), p])
-  return refs.map((ref) => {
-    const records = (byRef.get(ref.id) ?? []).slice().sort((a, b) => b.priceDate.localeCompare(a.priceDate) || approvedAt(b).localeCompare(approvedAt(a)))
-    const latest = latestApproved(records, ref.id)
+function buildEquipmentRows(subjects: Subject[], prices: PriceRecord[], now = Date.now()): EquipmentRow[] {
+  const byKey = new Map<string, PriceRecord[]>()
+  for (const p of prices) byKey.set(subjectKey(p), [...(byKey.get(subjectKey(p)) ?? []), p])
+  return subjects.map((s) => {
+    const records = (byKey.get(s.key) ?? []).slice().sort((a, b) => b.priceDate.localeCompare(a.priceDate) || approvedAt(b).localeCompare(approvedAt(a)))
+    const latest = s.kind === 'ref' ? latestApproved(records, s.id) : priceForLine(records, { id: s.id })
     const approved = records.filter((p) => p.status === PRICE_STATUS.Approved)
     return {
-      ref, dept: deptName(ref.departmentId), records, latest,
+      s, dept: s.dept, records, latest,
       pending: records.filter((p) => p.status === PRICE_STATUS.Pending),
       recent: approved.filter((p) => now - Date.parse(p.priceDate) <= FRESH_DAYS * DAY).length,
       freshness: freshnessOf(latest, now),
     }
-  }).sort((a, b) => a.dept.localeCompare(b.dept) || a.ref.name.localeCompare(b.ref.name))
+  }).sort((a, b) => Number(a.s.kind === 'line') - Number(b.s.kind === 'line') || a.dept.localeCompare(b.dept) || a.s.name.localeCompare(b.s.name))
 }
 
 const matches = (r: EquipmentRow, f: StatusFilter) =>
@@ -93,14 +111,27 @@ export function PriceMaster() {
   }, [])
 
   const deptName = useCallback((id: string) => depts.get(id) ?? '', [depts])
-  const allRows = useMemo(() => (refs && prices ? buildEquipmentRows(refs, prices, deptName) : undefined), [refs, prices, deptName])
+  // Reference equipment, then the selected project's active manual lines.
+  const subjects = useMemo<Subject[] | undefined>(() => {
+    if (!refs) return undefined
+    const roomById = new Map(tree.rooms.map((r) => [r.id, r]))
+    const deptById = new Map(tree.departments.map((d) => [d.id, d]))
+    const fromRefs: Subject[] = refs.map((r) => ({ key: `ref:${r.id}`, kind: 'ref', id: r.id, name: r.name, code: r.refCode, dept: deptName(r.departmentId), brand: r.brand, model: r.model }))
+    const fromLines: Subject[] = tree.lines.filter((l) => !l.refId && !l.isRemoved).map((l) => {
+      const room = roomById.get(l.roomId)
+      const d = room ? deptById.get(room.projectDepartmentId) : undefined
+      return { key: `line:${l.id}`, kind: 'line', id: l.id, name: l.name, code: 'Manual', dept: [d ? deptTitle(d) : '', room?.roomMark].filter(Boolean).join(' · '), brand: l.brand, model: l.model }
+    })
+    return [...fromRefs, ...fromLines]
+  }, [refs, tree, deptName])
+  const allRows = useMemo(() => (subjects && prices ? buildEquipmentRows(subjects, prices) : undefined), [subjects, prices])
   const projectRefIds = useMemo(() => new Set(tree.lines.filter((l) => !l.isRemoved && l.refId).map((l) => l.refId!)), [tree.lines])
-  const scoped = (allRows ?? []).filter((r) => scope === 'all' || projectRefIds.has(r.ref.id))
+  const scoped = (allRows ?? []).filter((r) => scope === 'all' || r.s.kind === 'line' || projectRefIds.has(r.s.id))
 
   const needle = q.trim().toLowerCase()
   const rows = scoped
     .filter((r) => matches(r, statusFilter))
-    .filter((r) => !needle || [r.ref.name, r.ref.refCode, r.dept, r.ref.brand, r.ref.model, ...r.records.flatMap((p) => [p.supplier, p.sourceReference, p.brand, p.model])]
+    .filter((r) => !needle || [r.s.name, r.s.code, r.dept, r.s.brand, r.s.model, ...r.records.flatMap((p) => [p.supplier, p.sourceReference, p.brand, p.model])]
       .some((s) => s.toLowerCase().includes(needle)))
 
   const priced = scoped.filter((r) => r.latest).length
@@ -112,7 +143,7 @@ export function PriceMaster() {
   const pick = (f: StatusFilter) => setStatusFilter((cur) => (cur === f ? 'all' : f))
 
   const open = (p: 'add' | 'import', refId?: string) => { setFixedRef(refId); setPanel(p); setPanelKey((k) => k + 1) }
-  const history = allRows?.find((r) => r.ref.id === historyRef)
+  const history = allRows?.find((r) => r.s.key === historyRef)
 
   /** Throws on failure so the History drawer can keep the comment and show the error. */
   const onReview = async (p: PriceRecord, decision: 'approve' | 'reject', comment: string) => {
@@ -129,7 +160,7 @@ export function PriceMaster() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Price Master</h1>
-          <p className="page-sub">One row per governed reference equipment. Budget uses its latest approved Landed Unit Cost; every price stays in its history.</p>
+          <p className="page-sub">One row per reference equipment, plus the selected project's manual lines. Budget uses each one's latest approved Landed Unit Cost; every price stays in its history.</p>
         </div>
         <div className="page-actions">
           <button className="btn" onClick={() => open('import')} disabled={!refs}><FileUp /> Bulk Import</button>
@@ -140,8 +171,8 @@ export function PriceMaster() {
       {loadErr && <div className="form-error" role="alert">{loadErr}</div>}
 
       <div className="kpis">
-        <PmKpi icon={<Boxes />} tone="accent" label={scope === 'project' ? 'Project Equipment' : 'Reference Equipment'} value={String(scoped.length)}
-          sub={scope === 'project' ? `Governed items used in ${project?.name ?? 'this project'}` : 'Governed equipment with a reference'}
+        <PmKpi icon={<Boxes />} tone="accent" label={scope === 'project' ? 'Project Equipment' : 'Equipment'} value={String(scoped.length)}
+          sub={scope === 'project' ? `Items used in ${project?.name ?? 'this project'}` : `Reference equipment${project ? ' + manual lines of ' + project.name : ''}`}
           active={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
         <PmKpi icon={<ShieldCheck />} tone={coverage >= 80 ? 'ok' : coverage >= 40 ? 'warn' : 'bad'} label="Approved Price Coverage" value={`${coverage}%`}
           sub={`${priced} of ${scoped.length} have an approved price`} active={statusFilter === 'priced'} onClick={() => pick('priced')} />
@@ -191,13 +222,13 @@ export function PriceMaster() {
                 {rows.map((r) => {
                   const p = r.latest
                   const fresh = FRESH_PILL[r.freshness]
-                  const brand = p?.brand || r.ref.brand
-                  const model = p?.model || r.ref.model
+                  const brand = p?.brand || r.s.brand
+                  const model = p?.model || r.s.model
                   return (
-                    <tr key={r.ref.id}>
+                    <tr key={r.s.key}>
                       <td>
-                        <div className="cell-name">{r.ref.name}</div>
-                        <div className="cell-sub"><span className="mono">{r.ref.refCode}</span> · {r.dept || '—'}</div>
+                        <div className="cell-name">{r.s.name}</div>
+                        <div className="cell-sub">{r.s.kind === 'line' ? <StatusPill tone="info">Manual</StatusPill> : <span className="mono">{r.s.code}</span>} · {r.dept || '—'}</div>
                       </td>
                       <td>
                         <div>{brand || '—'}</div>
@@ -227,8 +258,8 @@ export function PriceMaster() {
                       </td>
                       <td className="r">
                         <div className="pm-actions">
-                          <button className="btn" onClick={() => open('add', r.ref.id)}><PencilLine /> Update Price</button>
-                          <button className="btn btn-ghost" onClick={() => setHistoryRef(r.ref.id)} disabled={!r.records.length}
+                          <button className="btn" onClick={() => open('add', r.s.key)}><PencilLine /> Update Price</button>
+                          <button className="btn btn-ghost" onClick={() => setHistoryRef(r.s.key)} disabled={!r.records.length}
                             title={r.records.length ? 'Price history' : 'No price records yet'}>
                             <History /> {r.records.length}
                           </button>
@@ -244,7 +275,7 @@ export function PriceMaster() {
       </section>
 
       <PriceDrawer
-        key={`p${panelKey}`} open={panel === 'add'} refs={refs ?? []} deptName={deptName} offers={offers} fixedRef={fixedRef}
+        key={`p${panelKey}`} open={panel === 'add'} subjects={subjects ?? []} offers={offers} fixedKey={fixedRef}
         onClose={() => setPanel(undefined)}
         onSaved={(p) => { setPrices((l) => [p, ...(l ?? [])]); setPanel(undefined); toast(p.status === PRICE_STATUS.Approved ? 'Price updated' : 'Price saved as pending evidence') }}
       />
@@ -293,13 +324,13 @@ function HistoryDrawer({ row, approving, onReview, onClose, onUpdate }: {
     try { await onReview(p, decision, comment) } catch (ex) { setErrors((e) => ({ ...e, [p.id]: errText(ex) })) }
   }
   return (
-    <Drawer open={!!row} title={row ? `Price History · ${row.ref.name}` : 'Price History'} icon={<History />} onClose={onClose} footer={<>
+    <Drawer open={!!row} title={row ? `Price History · ${row.s.name}` : 'Price History'} icon={<History />} onClose={onClose} footer={<>
       <button className="btn" type="button" onClick={onClose}>Close</button>
       <button className="btn btn-primary" type="button" onClick={onUpdate}><PencilLine /> Update Price</button>
     </>}>
       {row && (
         <div className="form-grid">
-          <div className="cell-sub"><span className="mono">{row.ref.refCode}</span> · {row.dept || '—'} · {row.records.length} record{row.records.length === 1 ? '' : 's'}</div>
+          <div className="cell-sub"><span className="mono">{row.s.code}</span> · {row.dept || '—'} · {row.records.length} record{row.records.length === 1 ? '' : 's'}</div>
           <ol className="pm-history">
             {row.records.map((p) => {
               const used = p.id === row.latest?.id
@@ -353,15 +384,15 @@ function HistoryDrawer({ row, approving, onReview, onClose, onUpdate }: {
 
 /* ---------- FR-08: add price record ---------- */
 
-function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved }: {
-  open: boolean; refs: Reference[]; deptName: (id: string) => string; offers: OfferRef[]
-  /** Update Price: the equipment is already chosen and cannot be changed. */
-  fixedRef?: string
+function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
+  open: boolean; subjects: Subject[]; offers: OfferRef[]
+  /** Update Price: the equipment (reference or manual line) is already chosen and cannot be changed. */
+  fixedKey?: string
   onClose: () => void; onSaved: (p: PriceRecord) => void
 }) {
-  const preset = fixedRef ? refs.find((r) => r.id === fixedRef) : undefined
+  const preset = fixedKey ? subjects.find((s) => s.key === fixedKey) : undefined
   const [f, setF] = useState({
-    ref: preset?.id ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100000), price: '', date: today(),
+    ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100000), price: '', date: today(),
     sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '',
   })
   const [file, setFile] = useState<File>()
@@ -371,18 +402,21 @@ function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved 
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (!busy) onClose() }
 
-  const sortedRefs = useMemo(() => [...refs].sort((a, b) => deptName(a.departmentId).localeCompare(deptName(b.departmentId)) || a.name.localeCompare(b.name)), [refs, deptName])
+  const sorted = useMemo(() => [...subjects].sort((a, b) => a.dept.localeCompare(b.dept) || a.name.localeCompare(b.name)), [subjects])
+  const refOptions = sorted.filter((s) => s.kind === 'ref')
+  const lineOptions = sorted.filter((s) => s.kind === 'line')
+  const chosen = subjects.find((s) => s.key === f.ref)
   const sourceType = Number(f.source)
   const offerSource = isOfferSource(sourceType)
-  const refOffers = offers.filter((o) => !o.refId || o.refId === f.ref)
+  const refOffers = offers.filter((o) => !o.refId || (chosen?.kind === 'ref' && o.refId === chosen.id))
   const offer = offers.find((o) => o.id === f.offer)
   const n = (v: string) => (v.trim() === '' ? 0 : Number(v))
   const landed = landedCost({ unitPrice: n(f.price), shipping: n(f.shipping), customs: n(f.customs), installation: n(f.installation), vat: n(f.vat) })
   const willBe = statusFor(sourceType, offerSource ? offer : undefined)
 
-  const pickRef = (id: string) => {
-    const r = refs.find((x) => x.id === id)
-    setF((x) => ({ ...x, ref: id, offer: '', brand: x.brand || r?.brand || '', model: x.model || r?.model || '' }))
+  const pickRef = (key: string) => {
+    const s = subjects.find((x) => x.key === key)
+    setF((x) => ({ ...x, ref: key, offer: '', brand: x.brand || s?.brand || '', model: x.model || s?.model || '' }))
     setErr(undefined)
   }
   const pickFile = (fl?: File) => {
@@ -393,8 +427,8 @@ function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const ref = refs.find((r) => r.id === f.ref)
-    if (!ref) { setErr('Select the reference equipment'); return }
+    const ref = chosen
+    if (!ref) { setErr('Select the equipment: a reference equipment or a manual line'); return }
     if (offerSource && !offer) { setErr('Select the related offer for this source type'); return } // AC-03
     const price = Number(f.price)
     if (f.price.trim() === '' || !(price > 0)) { setErr('Enter a Unit Price greater than 0'); return }
@@ -405,7 +439,8 @@ function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved 
     setBusy(true)
     try {
       const saved = await createPrice({
-        refId: ref.id, refCode: ref.refCode, sourceType, relatedOfferId: offerSource ? offer?.id : undefined, currency: Number(f.currency),
+        refId: ref.kind === 'ref' ? ref.id : undefined, lineId: ref.kind === 'line' ? ref.id : undefined,
+        refCode: ref.kind === 'ref' ? ref.code : ref.name, sourceType, relatedOfferId: offerSource ? offer?.id : undefined, currency: Number(f.currency),
         unitPrice: price, priceDate: f.date, sourceReference: f.sourceRef, supplier: f.supplier || offer?.supplier || '', brand: f.brand, model: f.model,
         shipping: n(f.shipping), customs: n(f.customs), installation: n(f.installation), vat: n(f.vat), status: willBe,
         fxRate: f.fx.trim() ? Number(f.fx) : undefined,
@@ -420,10 +455,19 @@ function PriceDrawer({ open, refs, deptName, offers, fixedRef, onClose, onSaved 
       <button className="btn btn-primary" type="submit" form="price-form" disabled={busy}>{busy ? 'Saving…' : 'Save Price Record'}</button>
     </>}>
       <form id="price-form" className="form-grid" onSubmit={submit} noValidate>
-        <Field label="Reference Equipment" required>
+        <Field label="Equipment" required hint={chosen?.kind === 'line' ? 'Manual line: this price is used only for this line in its project.' : 'Reference equipment: this price is shared by every project that uses it.'}>
           <select className="input" value={f.ref} onChange={(e) => pickRef(e.target.value)} disabled={!!preset}>
-            <option value="">{refs.length ? 'Select equipment…' : 'No reference equipment yet'}</option>
-            {sortedRefs.map((r) => <option key={r.id} value={r.id}>{r.name} — {deptName(r.departmentId)} ({r.refCode})</option>)}
+            <option value="">{subjects.length ? 'Select equipment…' : 'No equipment yet'}</option>
+            {refOptions.length > 0 && (
+              <optgroup label="Reference equipment (Master)">
+                {refOptions.map((s) => <option key={s.key} value={s.key}>{s.name} — {s.dept} ({s.code})</option>)}
+              </optgroup>
+            )}
+            {lineOptions.length > 0 && (
+              <optgroup label="Manual lines (selected project)">
+                {lineOptions.map((s) => <option key={s.key} value={s.key}>{s.name} — {s.dept} (Manual)</option>)}
+              </optgroup>
+            )}
           </select>
         </Field>
         <Field label="Source Type" required>

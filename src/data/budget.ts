@@ -1,7 +1,7 @@
 // Budget: FR-10 (#81274). Required Total = Required Qty × latest approved Landed Unit Cost, per line.
 import { Currency, PriceSourceType, activeLock, label } from './choices'
-import { latestApproved, type PriceRecord } from './prices'
-import type { Project, ProjectTree } from './types'
+import { priceForLine, type PriceRecord } from './prices'
+import { deptTitle, type Project, type ProjectTree } from './types'
 
 export type DataStatus = 'Priced' | 'Missing approved price' | 'No FX rate'
 
@@ -39,7 +39,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Builds the budget from the live project tree (so Workspace edits show immediately, NFR-05).
- * Lines without an approved price — manual lines included (SRS 6.4) — are listed as exceptions and
+ * Lines without an approved price (a manual line uses its own manual-line price) are listed as exceptions and
  * excluded from the totals. A price in another currency is converted with its recorded FX rate, never guessed.
  */
 export function buildBudget(project: Project, tree: ProjectTree, prices: PriceRecord[], refCodes: Map<string, string>): Budget {
@@ -52,10 +52,10 @@ export function buildBudget(project: Project, tree: ProjectTree, prices: PriceRe
     if (l.isRemoved) continue
     const room = roomById.get(l.roomId)
     const dept = room ? deptById.get(room.projectDepartmentId) : undefined
-    const price = latestApproved(prices, l.refId, activeLock(project))
+    const price = priceForLine(prices, l, activeLock(project))
     const line: BudgetLine = {
       id: l.id,
-      department: dept ? `${dept.departmentName}${dept.floor ? ` · ${dept.floor}` : ''}` : '—',
+      department: dept ? `${deptTitle(dept)}${dept.floor ? ` · ${dept.floor}` : ''}` : '—',
       room: room?.roomMark ?? '—',
       equipment: l.name,
       refCode: l.refId ? refCodes.get(l.refId) ?? '' : '',

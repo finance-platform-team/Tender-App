@@ -26,7 +26,12 @@ export interface ProjectDepartment {
   departmentId: string
   departmentName: string
   floor: string
+  /** Free-text tag that tells two copies of the same department apart, e.g. "East Wing". */
+  label: string
 }
+
+/** How a project department is shown everywhere: governed name, plus its label when it has one. */
+export const deptTitle = (d: Pick<ProjectDepartment, 'departmentName' | 'label'>) => (d.label ? `${d.departmentName} – ${d.label}` : d.departmentName)
 
 export interface Room {
   id: string

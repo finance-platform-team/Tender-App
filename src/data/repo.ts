@@ -68,6 +68,7 @@ function toProjectDepartment(x: Tnd_projectdepartments): ProjectDepartment {
     departmentId: lookup(r, 'tnd_department') ?? '',
     departmentName: str(r, 'tnd_departmentname') || str(r, 'tnd_name'),
     floor: str(r, 'tnd_floor'),
+    label: str(r, 'tnd_departmentlabel'),
   }
 }
 

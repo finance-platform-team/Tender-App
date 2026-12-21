@@ -367,10 +367,11 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
     const already = i.prices.some((p) => p.relatedOfferId === i.offer.id)
       || unwrap(await Tnd_pricemastersService.getAll({ select: ['tnd_pricemasterid'], filter: `_tnd_relatedoffer_value eq ${i.offer.id}`, top: 1 }), 'Check Price Master').length > 0
     if (already) priceNote = 'already in Price Master'
-    else if (!i.offer.refId) priceNote = 'not added to Price Master — the offer has no governed reference equipment'
+    else if (!i.offer.refId && !i.offer.lineId) priceNote = 'not added to Price Master — the offer is not linked to reference equipment or a project line'
     else {
+      // A reference-equipment offer prices the reference; an offer on a manual line prices that line.
       price = await createPrice({
-        refId: i.offer.refId, refCode: i.offer.reference, sourceType: i.offer.submittedByRole === ROLE.Commercial ? SOURCE.CommercialOffer : SOURCE.SupplyChainOffer,
+        refId: i.offer.refId || undefined, lineId: i.offer.refId ? undefined : i.offer.lineId, refCode: i.offer.reference, sourceType: i.offer.submittedByRole === ROLE.Commercial ? SOURCE.CommercialOffer : SOURCE.SupplyChainOffer,
         relatedOfferId: i.offer.id, currency: i.offer.currency ?? 932100000, unitPrice: i.offer.unitPrice ?? 0, priceDate: i.offer.offerDate || today(),
         sourceReference: i.offer.reference, supplier: i.offer.supplier, brand: i.offer.brand, model: i.offer.model,
         shipping: 0, customs: 0, installation: 0, vat: 0, status: PRICE_STATUS.Approved,

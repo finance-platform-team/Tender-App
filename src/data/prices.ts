@@ -13,7 +13,10 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 export interface PriceRecord {
   id: string
+  /** Governed reference equipment this price belongs to ('' for a manual-line price). */
   refId: string
+  /** Project manual line this price belongs to (manual lines have no reference). */
+  lineId?: string
   sourceType?: number
   relatedOfferId?: string
   currency?: number
@@ -46,6 +49,7 @@ function toPrice(r: Row): PriceRecord {
   return {
     id: str(r, 'tnd_pricemasterid'),
     refId: lookup(r, 'tnd_deptequipref') ?? '',
+    lineId: lookup(r, 'tnd_manualline'),
     sourceType: toChoice(r.tnd_sourcetype),
     relatedOfferId: lookup(r, 'tnd_relatedoffer'),
     currency: toChoice(r.tnd_currency),
@@ -92,10 +96,17 @@ export const withinLock = (p: Pick<PriceRecord, 'approvedOn' | 'createdOn'>, loc
  * no longer move that project's Budget.
  */
 export function latestApproved(prices: PriceRecord[], refId: string | undefined, lockDate?: string): PriceRecord | undefined {
-  if (!refId) return undefined
+  return refId ? pickLatest(prices, (p) => p.refId === refId, lockDate) : undefined
+}
+
+/** The price a planned line uses: its reference's price, or for a manual line its own price. */
+export const priceForLine = (prices: PriceRecord[], line: { id: string; refId?: string }, lockDate?: string) =>
+  line.refId ? latestApproved(prices, line.refId, lockDate) : pickLatest(prices, (p) => p.lineId === line.id, lockDate)
+
+function pickLatest(prices: PriceRecord[], match: (p: PriceRecord) => boolean, lockDate?: string): PriceRecord | undefined {
   let best: PriceRecord | undefined
   for (const p of prices) {
-    if (p.refId !== refId || p.status !== PRICE_STATUS.Approved || !withinLock(p, lockDate)) continue
+    if (!match(p) || p.status !== PRICE_STATUS.Approved || !withinLock(p, lockDate)) continue
     // Same Price Date: the most recently approved wins (then id), so every screen picks the same record.
     if (!best || p.priceDate > best.priceDate
       || (p.priceDate === best.priceDate && (approvedAt(p) > approvedAt(best) || (approvedAt(p) === approvedAt(best) && p.id > best.id)))) best = p
@@ -141,7 +152,9 @@ export function statusFor(sourceType: number | undefined, offer?: OfferRef): num
 /* ---------- writes ---------- */
 
 export interface PriceInput {
-  refId: string
+  /** Exactly one of refId (reference equipment) or lineId (manual line). */
+  refId?: string
+  lineId?: string
   refCode: string
   sourceType: number
   relatedOfferId?: string
@@ -163,12 +176,13 @@ export interface PriceInput {
 function body(i: PriceInput): Row {
   const rec: Row = {
     tnd_name: [i.refCode, i.supplier.trim(), i.priceDate].filter(Boolean).join(' · ').slice(0, 200),
-    'tnd_DeptEquipRef@odata.bind': bind('tnd_deptequiprefs', i.refId),
     tnd_sourcetype: i.sourceType, tnd_currency: i.currency, tnd_unitprice: i.unitPrice, tnd_pricedate: i.priceDate,
     tnd_sourcereference: i.sourceReference.trim(), tnd_supplier: i.supplier.trim(), tnd_brand: i.brand.trim(), tnd_model: i.model.trim(),
     tnd_shippingcost: i.shipping, tnd_customscost: i.customs, tnd_installationcost: i.installation, tnd_vatcost: i.vat,
     tnd_landedunitcost: landedCost(i), tnd_status: i.status,
   }
+  if (i.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind('tnd_deptequiprefs', i.refId)
+  if (i.lineId) rec['tnd_ManualLine@odata.bind'] = bind('tnd_roomequipmentlines', i.lineId)
   if (i.status === PRICE_STATUS.Approved) rec.tnd_approvedon = new Date().toISOString()
   if (i.fxRate) { rec.tnd_fxratetobudgetcurrency = i.fxRate; rec.tnd_fxratedate = i.priceDate }
   if (i.relatedOfferId) rec['tnd_RelatedOffer@odata.bind'] = bind('tnd_offers', i.relatedOfferId)
@@ -176,6 +190,7 @@ function body(i: PriceInput): Row {
 }
 
 export async function createPrice(i: PriceInput, attachment?: File): Promise<PriceRecord> {
+  if (!i.refId === !i.lineId) throw new Error('Choose the reference equipment or the manual line this price is for')
   if (attachment && attachment.size > MAX_ATTACHMENT_BYTES) throw new Error('Attachment exceeds the 10 MB limit')
   const rec = body(i)
   const created = unwrap(await Tnd_pricemastersService.create(asRec(rec)), 'Save price record')
@@ -189,7 +204,7 @@ export async function createPrice(i: PriceInput, attachment?: File): Promise<Pri
     }
   }
   return {
-    id, refId: i.refId, sourceType: i.sourceType, relatedOfferId: i.relatedOfferId, currency: i.currency, unitPrice: i.unitPrice,
+    id, refId: i.refId ?? '', lineId: i.lineId, sourceType: i.sourceType, relatedOfferId: i.relatedOfferId, currency: i.currency, unitPrice: i.unitPrice,
     priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
     shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status, fxRate: i.fxRate ?? 0,
     attachmentName: attachment?.name ?? '',

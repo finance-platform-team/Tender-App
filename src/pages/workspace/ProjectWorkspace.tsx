@@ -1,12 +1,12 @@
 // Project Workspace: FR-04a (#84135), FR-04b (#84764), FR-05a (#84136), FR-05b (#84765), FR-06 (#84137).
-import { useMemo, useRef, useState } from 'react'
-import { Boxes, Building, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCcw, Wrench } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Archive, Boxes, Building, ChevronDown, DoorOpen, Eraser, Hospital, PencilLine, Plus, RotateCcw, Wrench } from 'lucide-react'
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, QuantityBasis, label } from '../../data/choices'
 import {
-  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom,
+  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, listInactive, setDepartmentActive, setRoomActive,
 } from '../../data/workspace'
-import type { EquipmentLine, Room } from '../../data/types'
+import { deptTitle, type EquipmentLine, type ProjectDepartment, type Room } from '../../data/types'
 import type { PageId } from '../../screens'
 import { EmptyState, StatusPill } from '../../components/ui'
 import { useConfirm, useToast } from '../../components/hooks'
@@ -29,8 +29,24 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [picked, setPicked] = useState<{ roomId?: string; ids: Set<string> }>({ ids: new Set() })
   const { toast, node: toastNode } = useToast()
   const { confirm, modal } = useConfirm()
+  // Deactivated departments and rooms: hidden from every screen, listed here so they can be restored.
+  const [inactive, setInactive] = useState<{ projectId: string; departments: ProjectDepartment[]; rooms: Room[] }>()
+  const [showInactive, setShowInactive] = useState(false)
+  const [busyId, setBusyId] = useState<string>()
+  const projectId = project?.id
+  const activeDeptKey = tree.departments.map((d) => d.id).join(',')
+  useEffect(() => {
+    if (!projectId || treeLoading) return
+    let alive = true
+    listInactive(projectId, activeDeptKey ? activeDeptKey.split(',') : [])
+      .then((r) => { if (alive) setInactive({ projectId, ...r }) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [projectId, activeDeptKey, treeLoading])
+  const inactiveNow = inactive?.projectId === projectId ? inactive : undefined
+  const inactiveCount = (inactiveNow?.departments.length ?? 0) + (inactiveNow?.rooms.length ?? 0)
 
-  const depts = useMemo(() => [...tree.departments].sort((a, b) => a.departmentName.localeCompare(b.departmentName) || a.floor.localeCompare(b.floor)), [tree.departments])
+  const depts = useMemo(() => [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || a.floor.localeCompare(b.floor)), [tree.departments])
   const roomsByDept = useMemo(() => {
     const m = new Map<string, Room[]>()
     for (const r of [...tree.rooms].sort((a, b) => a.roomMark.localeCompare(b.roomMark, undefined, { numeric: true }))) {
@@ -65,8 +81,8 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
 
   /* ---------- actions ---------- */
 
-  const onAddDept = async (master: { id: string; name: string }, floor: string) => {
-    const d = await addDepartment(project.id, master, floor)
+  const onAddDept = async (master: { id: string; name: string }, floor: string, label: string) => {
+    const d = await addDepartment(project.id, master, floor, label)
     setTree((t) => ({ ...t, departments: [...t.departments, d] }))
     setSel({ kind: 'dept', id: d.id })
     close()
@@ -139,6 +155,49 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
     } catch (e) { toast((e as Error).message) }
   }
 
+  const onDeactivateDept = async (d: ProjectDepartment) => {
+    const rooms = tree.rooms.filter((r) => r.projectDepartmentId === d.id)
+    const roomIds = new Set(rooms.map((r) => r.id))
+    const lineCount = tree.lines.filter((l) => roomIds.has(l.roomId) && !l.isRemoved).length
+    const ok = await confirm({
+      title: `Deactivate ${deptTitle(d)}?`,
+      message: `${deptTitle(d)}, its ${rooms.length} room${rooms.length === 1 ? '' : 's'} and ${lineCount} equipment line${lineCount === 1 ? '' : 's'} will be left out of the plan, Budget, Dashboard, Offers and Reports. Nothing is deleted: restore it any time from "Inactive" under the structure.`,
+      confirmLabel: 'Deactivate Department', danger: true,
+    })
+    if (!ok) return
+    setBusyId(d.id)
+    try {
+      await setDepartmentActive(d.id, false)
+      setTree((t) => ({ ...t, departments: t.departments.filter((x) => x.id !== d.id), rooms: t.rooms.filter((r) => r.projectDepartmentId !== d.id), lines: t.lines.filter((l) => !roomIds.has(l.roomId)) }))
+      toast(`${deptTitle(d)} deactivated`)
+    } catch (e) { toast((e as Error).message) } finally { setBusyId(undefined) }
+  }
+
+  const onDeactivateRoom = async (r: Room) => {
+    const lineCount = tree.lines.filter((l) => l.roomId === r.id && !l.isRemoved).length
+    const ok = await confirm({
+      title: `Deactivate room ${r.roomMark}?`,
+      message: `${r.roomMark} and its ${lineCount} equipment line${lineCount === 1 ? '' : 's'} will be left out of the plan, Budget, Dashboard, Offers and Reports. Nothing is deleted: restore it any time from "Inactive" under the structure.`,
+      confirmLabel: 'Deactivate Room', danger: true,
+    })
+    if (!ok) return
+    setBusyId(r.id)
+    try {
+      await setRoomActive(r.id, false)
+      setTree((t) => ({ ...t, rooms: t.rooms.filter((x) => x.id !== r.id), lines: t.lines.filter((l) => l.roomId !== r.id) }))
+      toast(`Room ${r.roomMark} deactivated`)
+    } catch (e) { toast((e as Error).message) } finally { setBusyId(undefined) }
+  }
+
+  const onRestoreItem = async (kind: 'dept' | 'room', id: string, name: string) => {
+    setBusyId(id)
+    try {
+      await (kind === 'dept' ? setDepartmentActive(id, true) : setRoomActive(id, true))
+      await reloadTree()
+      toast(`${name} restored`)
+    } catch (e) { toast((e as Error).message) } finally { setBusyId(undefined) }
+  }
+
   const onRestore = async (l: EquipmentLine) => {
     try {
       await restoreLine(l.id)
@@ -181,7 +240,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
               <div className="ws-dept" key={d.id}>
                 <button className={`ws-node dept${effective?.kind === 'dept' && effective.id === d.id ? ' on' : ''}`} onClick={() => setSel({ kind: 'dept', id: d.id })}>
                   <Building />
-                  <span className="ws-node-text">{d.departmentName}<span className="sub">{d.floor || 'No floor'} · {rooms.length} room{rooms.length === 1 ? '' : 's'}</span></span>
+                  <span className="ws-node-text">{deptTitle(d)}<span className="sub">{d.floor || 'No floor'} · {rooms.length} room{rooms.length === 1 ? '' : 's'}</span></span>
                 </button>
                 {rooms.map((r) => (
                   <button key={r.id} className={`ws-node room${effective?.kind === 'room' && effective.id === r.id ? ' on' : ''}`} onClick={() => setSel({ kind: 'room', id: r.id })}>
@@ -193,6 +252,32 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
               </div>
             )
           })}
+          {inactiveCount > 0 && (
+            <div className="ws-inactive">
+              <button className="ws-inactive-toggle" onClick={() => setShowInactive((s) => !s)} aria-expanded={showInactive}>
+                <Archive /> Inactive ({inactiveCount}) <ChevronDown className={showInactive ? 'up' : ''} />
+              </button>
+              {showInactive && (
+                <ul>
+                  {inactiveNow?.departments.map((d) => (
+                    <li key={d.id}>
+                      <Building /><span className="ws-node-text">{deptTitle(d)}<span className="sub">Department{d.floor ? ` · ${d.floor}` : ''}</span></span>
+                      <button className="btn btn-ghost" onClick={() => void onRestoreItem('dept', d.id, deptTitle(d))} disabled={busyId === d.id}><RotateCcw /> Restore</button>
+                    </li>
+                  ))}
+                  {inactiveNow?.rooms.map((r) => {
+                    const d = tree.departments.find((x) => x.id === r.projectDepartmentId)
+                    return (
+                      <li key={r.id}>
+                        <DoorOpen /><span className="ws-node-text">{r.roomMark}<span className="sub">Room{d ? ` · ${deptTitle(d)}` : ''}</span></span>
+                        <button className="btn btn-ghost" onClick={() => void onRestoreItem('room', r.id, `Room ${r.roomMark}`)} disabled={busyId === r.id}><RotateCcw /> Restore</button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </aside>
 
         {/* Detail */}
@@ -202,10 +287,13 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
               <div className="card-head">
                 <span className="kpi-icon tint-accent"><Building /></span>
                 <div style={{ minWidth: 0 }}>
-                  <h2 className="section-title" style={{ margin: 0 }}>{dept.departmentName}</h2>
+                  <h2 className="section-title" style={{ margin: 0 }}>{deptTitle(dept)}</h2>
                   <div className="page-sub">{dept.floor || 'No floor'}</div>
                 </div>
-                <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => open('room-new')}><Plus /> Add Room</button>
+                <div className="card-actions">
+                  <button className="btn btn-danger-ghost" onClick={() => void onDeactivateDept(dept)} disabled={busyId === dept.id}><Archive /> Deactivate</button>
+                  <button className="btn btn-primary" onClick={() => open('room-new')}><Plus /> Add Room</button>
+                </div>
               </div>
               {(roomsByDept.get(dept.id) ?? []).length === 0 ? (
                 <EmptyState icon={<DoorOpen />} title="No rooms yet">Add rooms with their bed count. Per-Bed equipment quantities follow the bed count.</EmptyState>
@@ -235,10 +323,11 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
                 <span className="kpi-icon tint-accent"><DoorOpen /></span>
                 <div style={{ minWidth: 0 }}>
                   <h2 className="section-title" style={{ margin: 0 }}>{room.roomMark}</h2>
-                  <div className="page-sub">{dept.departmentName}{dept.floor ? ` · ${dept.floor}` : ''} · {room.beds} bed{room.beds === 1 ? '' : 's'}{room.remarkableSpot ? ` · ${room.remarkableSpot}` : ''}</div>
+                  <div className="page-sub">{deptTitle(dept)}{dept.floor ? ` · ${dept.floor}` : ''} · {room.beds} bed{room.beds === 1 ? '' : 's'}{room.remarkableSpot ? ` · ${room.remarkableSpot}` : ''}</div>
                 </div>
                 <div className="card-actions">
                   <button className="btn btn-ghost" onClick={() => open('room-edit')}><PencilLine /> Edit Room</button>
+                  <button className="btn btn-danger-ghost" onClick={() => void onDeactivateRoom(room)} disabled={busyId === room.id} title="Leave this room out of the plan without deleting it"><Archive /> Deactivate</button>
                   <button className="btn" onClick={() => open('standard')}><Boxes /> Add from Standard</button>
                   <button className="btn" onClick={() => open('manual')}><Plus /> Add Manual Line</button>
                   <button className="btn" onClick={() => void onClearRoom()} disabled={clearing || !pickedCount}
@@ -249,7 +338,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
               </div>
 
               {active.length === 0 ? (
-                <EmptyState icon={<Boxes />} title="No equipment planned">Add equipment from the governed standard for {dept.departmentName}, or add a manual line.</EmptyState>
+                <EmptyState icon={<Boxes />} title="No equipment planned">Add equipment from the governed standard for {deptTitle(dept)}, or add a manual line.</EmptyState>
               ) : (
                 <div className="table-scroll">
                   <table className="data static">

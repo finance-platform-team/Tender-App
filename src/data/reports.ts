@@ -1,5 +1,5 @@
 // FR-13 (#84141): BOQ reports built from the live project tree, so preview and export always match current state.
-import type { Project, ProjectTree } from './types'
+import { deptTitle, type Project, type ProjectTree } from './types'
 import type { Budget } from './budget'
 import { mepForLine, type Mep } from './workspace'
 import { approvalLabel, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
@@ -32,7 +32,7 @@ function placed(tree: ProjectTree) {
   const linesByRoom = new Map<string, ProjectTree['lines']>()
   for (const l of tree.lines) if (!l.isRemoved) linesByRoom.set(l.roomId, [...(linesByRoom.get(l.roomId) ?? []), l])
   const out = []
-  for (const d of [...tree.departments].sort((a, b) => a.departmentName.localeCompare(b.departmentName) || a.floor.localeCompare(b.floor))) {
+  for (const d of [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || a.floor.localeCompare(b.floor))) {
     for (const r of [...(roomsByDept.get(d.id) ?? [])].sort((a, b) => a.roomMark.localeCompare(b.roomMark))) {
       for (const l of linesByRoom.get(r.id) ?? []) out.push({ d, r, l })
     }
@@ -60,7 +60,7 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
     let noMep = 0
     const rows: ReportRow[] = lines.map(({ d, r, l }) => {
       const cells: Cell[] = [
-        d.departmentName, dash(d.floor), r.roomMark, r.beds, l.refId ? c.refCodes.get(l.refId) ?? '' : 'Manual', l.name,
+        deptTitle(d), dash(d.floor), r.roomMark, r.beds, l.refId ? c.refCodes.get(l.refId) ?? '' : 'Manual', l.name,
         `${l.factor} ${label(QuantityBasis, l.quantityBasis)}`.trim(), l.refId ? l.standardizedQty : null, l.requiredQty,
       ]
       if (type !== 'boq') cells.push(dash(label(EquipmentType, l.equipmentType)), dash(label(Essentiality, l.essentiality)), dash(l.brand), dash(l.model), l.refId ? 'Governed standard' : 'Manual line')
@@ -105,7 +105,7 @@ export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report
         if (roomId) flush(lastName)
         roomId = r.id
         lastName = r.roomMark
-        rows.push({ kind: 'group', cells: [`${d.departmentName}${d.floor ? ` · Floor ${d.floor}` : ''} · ${r.roomMark}`, null, null, null, null, null, null] })
+        rows.push({ kind: 'group', cells: [`${deptTitle(d)}${d.floor ? ` · Floor ${d.floor}` : ''} · ${r.roomMark}`, null, null, null, null, null, null] })
       }
       const b = byId.get(l.id)
       if (b?.requiredTotal != null && b.status === 'Priced') sub += b.requiredTotal

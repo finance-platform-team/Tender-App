@@ -163,15 +163,57 @@ export const mepForLine = (meps: Map<string, Mep>, l: Pick<EquipmentLine, 'id' |
 
 /* ---------- FR-04a: departments ---------- */
 
-export async function addDepartment(projectId: string, master: { id: string; name: string }, floor: string): Promise<ProjectDepartment> {
+export async function addDepartment(projectId: string, master: { id: string; name: string }, floor: string, label = ''): Promise<ProjectDepartment> {
   const rec: Row = {
-    tnd_name: master.name,
+    tnd_name: [master.name, label.trim()].filter(Boolean).join(' – ').slice(0, 100),
     tnd_floor: floor.trim() || undefined,
+    tnd_departmentlabel: label.trim() || undefined,
     'tnd_Project@odata.bind': bind(ES.projects, projectId),
     'tnd_Department@odata.bind': bind(ES.departments, master.id),
   }
   const r = unwrap(await Tnd_projectdepartmentsService.create(asRec(rec)), 'Add department')
-  return { id: r.tnd_projectdepartmentid, projectId, departmentId: master.id, departmentName: master.name, floor: floor.trim() }
+  return { id: r.tnd_projectdepartmentid, projectId, departmentId: master.id, departmentName: master.name, floor: floor.trim(), label: label.trim() }
+}
+
+/* ---------- Deactivate / restore (instead of delete) ---------- */
+
+// Dataverse state: Active = 0 / status 1, Inactive = 1 / status 2. The project tree only loads active
+// records, so an inactive department (with its rooms and lines) or room (with its lines) drops out of
+// the Workspace, Budget, Dashboard, Offers and Reports. Nothing is deleted; restoring brings it all back.
+const ACTIVE_STATE = { statecode: 0, statuscode: 1 }
+const INACTIVE_STATE = { statecode: 1, statuscode: 2 }
+
+export async function setDepartmentActive(id: string, active: boolean): Promise<void> {
+  unwrap(await Tnd_projectdepartmentsService.update(id, asRec(active ? ACTIVE_STATE : INACTIVE_STATE)), active ? 'Restore department' : 'Deactivate department')
+}
+
+export async function setRoomActive(id: string, active: boolean): Promise<void> {
+  unwrap(await Tnd_roomsService.update(id, asRec(active ? ACTIVE_STATE : INACTIVE_STATE)), active ? 'Restore room' : 'Deactivate room')
+}
+
+/** Inactive departments of the project, and inactive rooms that sit in its active departments. */
+export async function listInactive(projectId: string, activeDeptIds: string[]): Promise<{ departments: ProjectDepartment[]; rooms: Room[] }> {
+  const deptRows = unwrap(await Tnd_projectdepartmentsService.getAll({ filter: `_tnd_project_value eq ${projectId} and statecode eq 1`, orderBy: ['tnd_name asc'] }), 'Load inactive departments')
+  const departments = deptRows.map((x) => {
+    const r = x as unknown as Row
+    return {
+      id: String(r.tnd_projectdepartmentid), projectId, departmentId: (r._tnd_department_value as string) ?? '',
+      departmentName: String(r.tnd_departmentname ?? r.tnd_name ?? ''), floor: String(r.tnd_floor ?? ''), label: String(r.tnd_departmentlabel ?? ''),
+    }
+  })
+  const rooms: Room[] = []
+  if (activeDeptIds.length) {
+    const filter = `(${activeDeptIds.map((id) => `_tnd_projectdepartment_value eq ${id}`).join(' or ')}) and statecode eq 1`
+    const roomRows = unwrap(await Tnd_roomsService.getAll({ filter, orderBy: ['tnd_roommark asc'] }), 'Load inactive rooms')
+    for (const x of roomRows) {
+      const r = x as unknown as Row
+      rooms.push({
+        id: String(r.tnd_roomid), projectDepartmentId: (r._tnd_projectdepartment_value as string) ?? '',
+        roomMark: String(r.tnd_roommark ?? r.tnd_name ?? ''), remarkableSpot: String(r.tnd_remarkablespot ?? ''), beds: Number(r.tnd_noofbeds ?? 0),
+      })
+    }
+  }
+  return { departments, rooms }
 }
 
 /* ---------- FR-04b: rooms ---------- */

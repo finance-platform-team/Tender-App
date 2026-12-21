@@ -296,6 +296,14 @@
           "x-ms-schema-name": "tnd_Department",
           "required": true
         },
+        "tnd_departmentlabel": {
+          "type": "string",
+          "title": "Department Label",
+          "x-ms-dataverse-attribute": "tnd_departmentlabel",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_DepartmentLabel",
+          "maxLength": 100
+        },
         "tnd_departmentname": {
           "type": "string",
           "title": "tnd_departmentname",

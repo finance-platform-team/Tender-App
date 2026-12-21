@@ -112,14 +112,14 @@ export function DepartmentReference() {
             </div>
             <label className="table-search">
               <Search />
-              <input className="input" placeholder="Search equipment, ID, brand…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input" placeholder="Search equipment or ID…" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
           </div>
           {!refs && !loadErr && <div className="dropdown-empty">Loading…</div>}
           {refs && rows.length === 0 && (
             <EmptyState icon={<Boxes />} title={needle ? 'No matching equipment' : 'No reference equipment yet'}
               action={!needle ? <button className="btn" onClick={() => open('new')}><Plus /> Add Reference Equipment</button> : undefined}>
-              {!needle && 'Define the essential equipment, quantity basis and preferred brand/model for this department.'}
+              {!needle && 'Define the essential equipment and quantity basis for this department.'}
             </EmptyState>
           )}
           {rows.length > 0 && (
@@ -128,7 +128,7 @@ export function DepartmentReference() {
                 <thead>
                   <tr>
                     <th>Ref ID</th><th>Equipment</th>{deptId === ALL && <th>Department</th>}<th>Essentiality</th>
-                    <th>Quantity Basis</th><th className="r">Standard Qty</th><th>Brand / Model</th><th />
+                    <th>Quantity Basis</th><th className="r">Standard Qty</th><th />
                   </tr>
                 </thead>
                 <tbody>
@@ -142,7 +142,6 @@ export function DepartmentReference() {
                         : '—'}</td>
                       <td>{label(QuantityBasis, r.quantityBasis) || '—'}</td>
                       <td className="r">{r.standardQty}</td>
-                      <td>{[r.brand, r.model].filter(Boolean).join(' · ') || '—'}</td>
                       <td className="r"><button className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); open(r) }}><PencilLine /> Edit</button></td>
                     </tr>
                   ))}
@@ -252,10 +251,6 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
           <Field label="Standard Quantity" required hint={f.basis === String(BASIS.PerBed) ? 'Per bed, e.g. 1 = one per bed' : undefined}>
             <input className="input" type="number" min={0} step="any" value={f.qty} onChange={(e) => set('qty', e.target.value)} />
           </Field>
-        </div>
-        <div className="form-row">
-          <Field label="Preferred Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
-          <Field label="Preferred Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>
         </div>
 
         <div className="form-section">

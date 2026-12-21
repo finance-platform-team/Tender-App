@@ -22,6 +22,7 @@ export interface Tnd_projectdepartmentsBase {
   statuscode?: Tnd_projectdepartmentsstatuscode;
   timezoneruleversionnumber?: number;
   "tnd_Department@odata.bind": string;
+  tnd_departmentlabel?: string;
   tnd_floor?: string;
   tnd_name: string;
   "tnd_Project@odata.bind": string;

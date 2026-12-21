@@ -20,10 +20,10 @@ export const Tnd_pricemasterstnd_currency = {
 } as const;
 export type Tnd_pricemasterstnd_currency = keyof typeof Tnd_pricemasterstnd_currency;
 export const Tnd_pricemasterstnd_sourcetype = {
-  932100000: 'PurchaseOrder',
-  932100001: 'MarketBenchmark',
   932100002: 'SupplyChainOffer',
-  932100003: 'CommercialOffer'
+  932100003: 'CommercialOffer',
+  932100000: 'PurchaseOrder',
+  932100001: 'MarketBenchmark'
 } as const;
 export type Tnd_pricemasterstnd_sourcetype = keyof typeof Tnd_pricemasterstnd_sourcetype;
 export const Tnd_pricemasterstnd_status = {
@@ -50,6 +50,7 @@ export interface Tnd_pricemastersBase {
   tnd_fxratetobudgetcurrency?: number;
   tnd_installationcost?: number;
   tnd_landedunitcost?: number;
+  "tnd_ManualLine@odata.bind"?: string;
   tnd_model?: string;
   tnd_name: string;
   tnd_pricedate?: string;
@@ -86,6 +87,7 @@ export interface Tnd_pricemasters extends Tnd_pricemastersBase {
   tnd_attachment_name?: string;
   tnd_currencyname?: string;
   tnd_deptequiprefname?: string;
+  tnd_manuallinename?: string;
   tnd_relatedoffername?: string;
   tnd_sourcetypename?: string;
   tnd_statusname?: string;
@@ -106,6 +108,8 @@ export interface Tnd_pricemasters extends Tnd_pricemastersBase {
   _owninguser_value?: string;
   tnd_deptequipref?: object;
   _tnd_deptequipref_value?: string;
+  tnd_manualline?: object;
+  _tnd_manualline_value?: string;
   tnd_relatedoffer?: object;
   _tnd_relatedoffer_value?: string;
 }

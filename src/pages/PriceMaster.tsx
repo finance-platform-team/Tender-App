@@ -392,7 +392,7 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
 }) {
   const preset = fixedKey ? subjects.find((s) => s.key === fixedKey) : undefined
   const [f, setF] = useState({
-    ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100000), price: '', date: today(),
+    ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100001), price: '', date: today(),
     sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '',
   })
   const [file, setFile] = useState<File>()
@@ -509,11 +509,9 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
           </div>
           <div className="cost-total">Landed Unit Cost <b>{money(landed, Number(f.currency))}</b></div>
         </div>
-        {f.currency !== '932100000' && (
-          <Field label="FX Rate to Budget Currency" hint={`1 ${Currency[Number(f.currency)]} = ? in the project's budget currency (EGP). Recorded at approval; Budget uses it when currencies differ.`}>
-            <input className="input" type="number" min={0} step="any" value={f.fx} onChange={(e) => set('fx', e.target.value)} placeholder="e.g. 48.5" />
-          </Field>
-        )}
+        <Field label="FX Rate to Budget Currency" hint={`Only when the project's budget currency is not ${Currency[Number(f.currency)]}: 1 ${Currency[Number(f.currency)]} = ? in that currency. Budget uses it when currencies differ.`}>
+          <input className="input" type="number" min={0} step="any" value={f.fx} onChange={(e) => set('fx', e.target.value)} placeholder="e.g. 48.5" />
+        </Field>
         <Field label="Attachment" hint="PDF, image, Excel, Word or email. Max 10 MB.">
           <input ref={fileInput} className="input" type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv,.doc,.docx,.msg,.eml"
             onChange={(e) => pickFile(e.target.files?.[0])} />

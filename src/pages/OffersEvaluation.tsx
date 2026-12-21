@@ -241,7 +241,7 @@ function SubmitOfferDrawer({ open, access, lines, onClose, onSubmitted }: {
   open: boolean; access?: Access; lines: LineOption[]; onClose: () => void; onSubmitted: (o: Offer) => void
 }) {
   const [f, setF] = useState({
-    offerFor: String(OFFER_FOR.Project), line: '', capex: '', supplier: '', brand: '', model: '', currency: String(932100000), qty: '', price: '',
+    offerFor: String(OFFER_FOR.Project), line: '', capex: '', supplier: '', brand: '', model: '', currency: String(932100001), qty: '', price: '',
     date: today(), reference: '', docs: '932100000', role: access?.submitRole != null ? String(access.submitRole) : '',
   })
   const [err, setErr] = useState<string>()

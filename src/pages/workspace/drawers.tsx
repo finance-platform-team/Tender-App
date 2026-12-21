@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Boxes, Building, Check, Copy, DoorOpen, Ban, Pencil, PencilLine, Plus, Wrench, X } from 'lucide-react'
+import { Boxes, Building, Check, Copy, DoorOpen, Ban, Minus, Pencil, PencilLine, Plus, Wrench, X } from 'lucide-react'
 import { listDepartmentMasters, loadProjectTree } from '../../data/repo'
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
@@ -111,7 +111,7 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
   const [deptId, setDeptId] = useState('')
   const [rooms, setRooms] = useState<Set<string>>(new Set())
   const [lines, setLines] = useState<Set<string>>(new Set())
-  const [openRooms, setOpenRooms] = useState<Set<string>>(new Set())
+  const [closedRooms, setClosedRooms] = useState<Set<string>>(new Set())
   const [tag, setTag] = useState('')
   const [err, setErr] = useState<string>()
   const [progress, setProgress] = useState<string>()
@@ -137,7 +137,7 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
     const rs = tree ? tree.rooms.filter((r) => r.projectDepartmentId === id) : []
     setRooms(new Set(rs.map((r) => r.id)))
     setLines(new Set((tree?.lines ?? []).filter((l) => rs.some((r) => r.id === l.roomId) && !l.isRemoved).map((l) => l.id)))
-    setOpenRooms(new Set())
+    setClosedRooms(new Set())
   }
   const toggle = (set: Set<string>, id: string, on: boolean) => { const n = new Set(set); if (on) n.add(id); else n.delete(id); return n }
   const toggleRoom = (r: Room, on: boolean) => {
@@ -147,6 +147,20 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
 
   const chosenRooms = deptRooms.filter((r) => rooms.has(r.id))
   const chosenLines = chosenRooms.flatMap((r) => roomLines(r.id).filter((l) => lines.has(l.id)))
+
+  // Equipment chips: every device in the ticked rooms, grouped by name, toggled across all rooms at once.
+  const equipKey = (l: EquipmentLine) => l.refId ? `ref:${l.refId}` : `name:${l.name.trim().toLowerCase()}`
+  const equipment = (() => {
+    const m = new Map<string, { key: string; name: string; manual: boolean; ids: string[] }>()
+    for (const r of chosenRooms) for (const l of roomLines(r.id)) {
+      const k = equipKey(l)
+      const e = m.get(k) ?? { key: k, name: l.name, manual: !l.refId, ids: [] }
+      e.ids.push(l.id)
+      m.set(k, e)
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name))
+  })()
+  const toggleEquipment = (ids: string[], on: boolean) => setLines((s) => { const n = new Set(s); for (const id of ids) { if (on) n.add(id); else n.delete(id) } return n })
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -184,6 +198,34 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
             <input className="input" value={tag} onChange={(e) => { setTag(e.target.value); setErr(undefined) }} maxLength={100} disabled={!!progress} />
           </Field>
 
+          {equipment.length > 0 && (
+            <div className="copy-pick">
+              <div className="copy-pick-head">
+                <b>Equipment</b>
+                <span className="cell-sub">Click a device to include or leave it out in every room</span>
+                <button type="button" className="btn btn-ghost" disabled={!!progress}
+                  onClick={() => toggleEquipment(equipment.flatMap((e) => e.ids), chosenLines.length !== equipment.reduce((s, e) => s + e.ids.length, 0))}>
+                  {chosenLines.length === equipment.reduce((s, e) => s + e.ids.length, 0) ? 'None' : 'All'}
+                </button>
+              </div>
+              <div className="equip-chips" role="group" aria-label="Equipment to copy">
+                {equipment.map((e) => {
+                  const picked = e.ids.filter((id) => lines.has(id)).length
+                  const state = picked === e.ids.length ? 'on' : picked ? 'some' : ''
+                  return (
+                    <button key={e.key} type="button" className={`equip-chip ${state}`} aria-pressed={state === 'on' ? true : state === 'some' ? 'mixed' : false}
+                      onClick={() => toggleEquipment(e.ids, state !== 'on')} disabled={!!progress}
+                      title={`${picked} of ${e.ids.length} in the ticked rooms`}>
+                      {state === 'on' ? <Check /> : state === 'some' ? <Minus /> : <Plus />}
+                      {e.name}{e.manual && <span className="equip-manual">Manual</span>}
+                      <span className="equip-count">{picked}/{e.ids.length}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="copy-pick">
             <div className="copy-pick-head">
               <b>Rooms and equipment to copy</b>
@@ -198,7 +240,7 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
               {deptRooms.map((r) => {
                 const ls = roomLines(r.id)
                 const picked = ls.filter((l) => lines.has(l.id)).length
-                const isOpen = openRooms.has(r.id)
+                const isOpen = !closedRooms.has(r.id)
                 return (
                   <li key={r.id} className={rooms.has(r.id) ? 'on' : ''}>
                     <div className="copy-room">
@@ -207,8 +249,8 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
                       <span className="copy-room-name"><b>{r.roomMark}</b><span className="cell-sub">{r.beds} bed{r.beds === 1 ? '' : 's'}{r.remarkableSpot ? ` · ${r.remarkableSpot}` : ''}</span></span>
                       <span className="cell-sub">{rooms.has(r.id) ? `${picked} of ${ls.length} lines` : 'Not copied'}</span>
                       {ls.length > 0 && rooms.has(r.id) && (
-                        <button type="button" className="btn btn-ghost" onClick={() => setOpenRooms((s) => toggle(s, r.id, !s.has(r.id)))} aria-expanded={isOpen}>
-                          {isOpen ? 'Hide' : 'Choose'} equipment
+                        <button type="button" className="btn btn-ghost" onClick={() => setClosedRooms((s) => toggle(s, r.id, isOpen))} aria-expanded={isOpen}>
+                          {isOpen ? 'Hide' : 'Show'} equipment
                         </button>
                       )}
                     </div>

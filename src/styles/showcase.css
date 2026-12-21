@@ -359,6 +359,15 @@ table.data.static tbody tr:hover { box-shadow: none; }
 .copy-pick { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .copy-pick-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: color-mix(in srgb, var(--accent) 5%, transparent); border-bottom: 1px solid var(--line); }
 .copy-pick-head .btn { margin-left: auto; }
+.equip-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+.equip-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.equip-chip svg { width: 14px; height: 14px; flex: none; }
+.equip-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); }
+.equip-chip.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); color: var(--ink); }
+.equip-chip.some { border-style: dashed; border-color: var(--accent); color: var(--ink); }
+.equip-chip:disabled { opacity: .6; cursor: default; }
+.equip-count { font-variant-numeric: tabular-nums; font-size: 11.5px; opacity: .7; }
+.equip-manual { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
 .copy-rooms { list-style: none; margin: 0; padding: 6px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .copy-rooms > li { border-radius: 10px; }
 .copy-rooms > li.on { background: color-mix(in srgb, var(--accent) 5%, transparent); }

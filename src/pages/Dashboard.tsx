@@ -254,7 +254,7 @@ function PillChart({ data, currency }: { data: { name: string; value: number }[]
             <div key={d.name} className={`pill-col${i === 0 ? ' top' : ''}`} title={`${d.name}: ${currency} ${d.value.toLocaleString('en-US')} (${pct}%)`}>
               <div className="pill-track">
                 <div className="pill" style={{ height: `${h}%` }}>
-                  {i === 0 && <span className="pill-tip"><small>{pct}% of total</small>{compact(d.value)}</span>}
+                  {i === 0 && <span className="pill-tip"><small>{pct}%</small>{compact(d.value)}</span>}
                   <span className="pill-dot" />
                 </div>
               </div>

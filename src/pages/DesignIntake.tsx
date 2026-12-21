@@ -2,7 +2,7 @@
 // FR-03 / #81267 — Register Project Setup and Approved Source in Design Intake
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  ArrowRight, Check, CircleCheck, CircleDashed, FolderOpen, RefreshCw, Search, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload,
+  ArrowLeftRight, ArrowRight, Check, CircleCheck, CircleDashed, FolderOpen, RefreshCw, Search, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload, X,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, approvalLabel, isDone, label } from '../data/choices'
@@ -252,7 +252,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         </div>
         <div className="form-row three">
           <Field label="Design Revision" hint={f.revision ? 'The approved design revision' : 'Not set yet — enter the approved revision'}><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R02"' maxLength={50} /></Field>
-          <Field label="Approval Status" hint={f.approval === String(APPROVAL.Done) ? 'Done freezes this project’s Budget prices on save' : 'Pending: Budget follows the latest approved prices'}>
+          <Field label="Status" hint={f.approval === String(APPROVAL.Done) ? 'Done freezes this project’s Budget prices on save' : 'Pending: Budget follows the latest approved prices'}>
             <select className="input" value={f.approval} onChange={(e) => set('approval', e.target.value)}>
               {Object.entries(ApprovalStatus).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
@@ -271,55 +271,84 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
 }
 
 /**
- * Every project in one list, picked with one click. The same choice as the top-bar picker,
- * kept on the page so switching never depends on that dropdown.
+ * Project switcher on the page, so changing project never depends on the top-bar dropdown.
+ * Collapsed it shows only the current project; opened it is a compact, searchable, filterable list.
  */
+type ProjectFilter = 'all' | 'pending' | 'done'
+
 function AllProjects({ toast }: { toast: (t: string) => void }) {
   const { projects, project, selectProject, reloadProjects, projectsLoading } = useProjects()
+  const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<ProjectFilter>('all')
+  const done = projects.filter((p) => isDone(p.approvalStatus)).length
   const needle = q.trim().toLowerCase()
-  const list = needle
-    ? projects.filter((p) => [p.name, p.code, p.hospital, label(Country, p.country), approvalLabel(p.approvalStatus)].some((s) => s.toLowerCase().includes(needle)))
-    : projects
+  const list = projects
+    .filter((p) => filter === 'all' || (filter === 'done') === isDone(p.approvalStatus))
+    .filter((p) => !needle || [p.name, p.code, p.hospital, label(Country, p.country)].some((s) => s.toLowerCase().includes(needle)))
+
+  const pick = (id: string, name: string) => {
+    if (id !== project?.id) { selectProject(id); toast(`Switched to ${name}`) }
+    setOpen(false); setQ('')
+  }
+
   return (
-    <section className="table-card" aria-labelledby="all-projects">
-      <div className="card-head">
+    <section className={`table-card switcher${open ? ' open' : ''}`} aria-labelledby="switcher-title">
+      <div className="switcher-bar">
         <span className="kpi-icon tint-accent"><FolderOpen /></span>
-        <div style={{ minWidth: 0 }}>
-          <h2 id="all-projects" className="section-title" style={{ margin: 0 }}>All Projects</h2>
-          <div className="page-sub">{projects.length} project{projects.length === 1 ? '' : 's'} · pick one to work on it across every screen</div>
+        <div className="switcher-meta">
+          <span id="switcher-title" className="switcher-label">Working on</span>
+          <span className="switcher-current">
+            {project ? <><b>{project.name}</b><span className="cell-sub">{[project.code, project.hospital].filter(Boolean).join(' · ')}</span></> : <span className="cell-sub">No project selected</span>}
+          </span>
         </div>
-        <div className="card-actions">
-          <label className="table-search">
-            <Search />
-            <input className="input" placeholder="Search name, code, hospital…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search projects" />
-          </label>
-          <button className="btn btn-ghost" onClick={() => void reloadProjects()} disabled={projectsLoading} title="Reload the project list">
-            <RefreshCw className={projectsLoading ? 'spin' : undefined} /> Reload
-          </button>
-        </div>
+        <span className="switcher-stats cell-sub">{projects.length} projects · {done} done · {projects.length - done} pending</span>
+        <button className="btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="switcher-panel">
+          {open ? <><X /> Close</> : <><ArrowLeftRight /> Switch project</>}
+        </button>
       </div>
-      {list.length === 0 ? (
-        <div className="dropdown-empty">No project matches “{q}”.</div>
-      ) : (
-        <ul className="project-grid" role="listbox" aria-label="Projects">
-          {list.map((p) => {
-            const on = p.id === project?.id
-            return (
-              <li key={p.id}>
-                <button type="button" role="option" aria-selected={on} className={`project-card${on ? ' on' : ''}`}
-                  onClick={() => { if (!on) { selectProject(p.id); toast(`Switched to ${p.name}`) } }}>
-                  <span className="project-card-top">
-                    <span className="project-name">{p.name}</span>
-                    {on ? <span className="project-current"><Check /> Current</span> : <ArrowRight className="project-go" />}
-                  </span>
-                  <span className="cell-sub">{[p.code, p.hospital, label(Country, p.country)].filter(Boolean).join(' · ') || 'No details yet'}</span>
-                  <StatusPill tone={approvalTone(p.approvalStatus)}>{approvalLabel(p.approvalStatus)}</StatusPill>
+
+      {open && (
+        <div id="switcher-panel" className="switcher-panel">
+          <div className="switcher-tools">
+            <label className="table-search switcher-search">
+              <Search />
+              <input className="input" autoFocus placeholder="Search name, code, hospital…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search projects" />
+            </label>
+            <div className="segmented" role="tablist" aria-label="Status">
+              {(['all', 'pending', 'done'] as const).map((f) => (
+                <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
+                  {f === 'all' ? `All ${projects.length}` : f === 'done' ? `Done ${done}` : `Pending ${projects.length - done}`}
                 </button>
-              </li>
-            )
-          })}
-        </ul>
+              ))}
+            </div>
+            <button className="btn btn-ghost icon-only" onClick={() => void reloadProjects()} disabled={projectsLoading} title="Reload the project list" aria-label="Reload the project list">
+              <RefreshCw className={projectsLoading ? 'spin' : undefined} />
+            </button>
+          </div>
+          {list.length === 0 ? (
+            <div className="dropdown-empty">No project matches.</div>
+          ) : (
+            <ul className="switcher-list" role="listbox" aria-label="Projects">
+              {list.map((p) => {
+                const on = p.id === project?.id
+                return (
+                  <li key={p.id}>
+                    <button type="button" role="option" aria-selected={on} className={`switcher-row${on ? ' on' : ''}`} onClick={() => pick(p.id, p.name)}>
+                      <span className="switcher-avatar" aria-hidden="true">{p.name.trim().slice(0, 2).toUpperCase()}</span>
+                      <span className="switcher-name">
+                        <b>{p.name}</b>
+                        <span className="cell-sub">{[p.code, p.hospital, label(Country, p.country)].filter(Boolean).join(' · ') || 'No details yet'}</span>
+                      </span>
+                      <StatusPill tone={approvalTone(p.approvalStatus)}>{approvalLabel(p.approvalStatus)}</StatusPill>
+                      {on ? <span className="project-current"><Check /> Current</span> : <ArrowRight className="project-go" />}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   )

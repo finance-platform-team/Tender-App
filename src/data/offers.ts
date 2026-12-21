@@ -83,16 +83,27 @@ export async function loadAccess(): Promise<Access> {
   }
 }
 
-export interface UserRef { id: string; name: string; email: string }
+export interface UserRef { id: string; name: string; email: string; businessUnit?: string }
+
+const USER_SELECT = ['systemuserid', 'fullname', 'internalemailaddress', '_businessunitid_value']
+const toUserRef = (r: Row): UserRef => ({
+  id: str(r, 'systemuserid'), name: str(r, 'fullname'), email: str(r, 'internalemailaddress'),
+  businessUnit: str(r, 'businessunitidname') || str(r, '_businessunitid_value@OData.Community.Display.V1.FormattedValue') || undefined,
+})
 
 export async function searchUsers(text: string): Promise<UserRef[]> {
   const q = text.trim().replace(/'/g, "''")
   const rows = unwrap(await SystemusersService.getAll({
-    select: ['systemuserid', 'fullname', 'internalemailaddress'],
+    select: USER_SELECT,
     filter: `isdisabled eq false and accessmode eq 0${q ? ` and (contains(fullname,'${q}') or contains(internalemailaddress,'${q}'))` : ''}`,
     orderBy: ['fullname asc'], top: 25,
   }), 'Search users')
-  return rows.map((x) => { const r = x as unknown as Row; return { id: str(r, 'systemuserid'), name: str(r, 'fullname'), email: str(r, 'internalemailaddress') } })
+  return rows.map((x) => toUserRef(x as unknown as Row))
+}
+
+/** One user with email and business unit, for an End User saved on an evaluation. */
+export async function getUser(id: string): Promise<UserRef> {
+  return toUserRef(unwrap(await SystemusersService.get(id, { select: USER_SELECT }), 'Load user') as unknown as Row)
 }
 
 /* ---------- offers ---------- */

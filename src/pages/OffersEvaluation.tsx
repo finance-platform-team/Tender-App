@@ -1,15 +1,18 @@
 // Offers & Evaluation: FR-11 (#84140), FR-12a (#84763), FR-12b (#81277).
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ClipboardCheck, Hospital, Lock, Plus, Scale, Search, Send, ShieldCheck, Trophy } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Boxes, Building2, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe, Hospital, Hourglass, Lock, Plus, Scale, Search, Send, ShieldCheck, Target, Trophy } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label } from '../data/choices'
 import { listPrices, money, type PriceRecord } from '../data/prices'
 import {
   DECISION, Decision, GATE_PASS, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
-  listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
-  type Access, type Answers, type Criterion, type Evaluation, type Offer, type UserRef,
+  getUser, listEvaluations, loadAccess, rankGroup, saveEvaluation, scoreState, searchUsers, submitOffer,
+  type Access, type Answers, type Criterion, type Evaluation, type Offer, type Ranked, type UserRef,
 } from '../data/offers'
 import { deptTitle } from '../data/types'
+import { listAllReferences } from '../data/reference'
+import { listDepartmentMasters } from '../data/repo'
+import type { Reference } from '../data/workspace'
 import type { PageId } from '../screens'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
@@ -22,6 +25,14 @@ const decisionTone = (d?: number): Tone => (d === DECISION.Approved ? 'ok' : d =
 
 interface LineOption { id: string; refId?: string; label: string; name: string }
 
+/** Accepted offers each equipment needs before its sourcing is complete. */
+const TARGET = 3
+interface EquipGroup {
+  key: string; name: string; sub: string; capex: boolean; rows: Ranked[]
+  accepted: number; pending: number; rejected: number; mine: number
+}
+const equipKey = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? itemKey(o) : o.refId ? `ref:${o.refId}` : itemKey(o))
+
 export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { project, tree } = useProjects()
   const [access, setAccess] = useState<Access>()
@@ -32,6 +43,11 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [loadErr, setLoadErr] = useState<string>()
   const [tab, setTab] = useState<'offers' | 'ranking'>('offers')
   const [stream, setStream] = useState<'all' | 'project' | 'capex'>('all')
+  const [scope, setScope] = useState<'all' | 'mine'>('all')
+  const [focus, setFocus] = useState<'all' | 'met' | 'short' | 'pending'>('all')
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [refs, setRefs] = useState<Reference[]>([])
+  const [deptNames, setDeptNames] = useState<Map<string, string>>(new Map())
   const [q, setQ] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitKey, setSubmitKey] = useState(0)
@@ -44,6 +60,10 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
     Promise.all([listAllOffers(), listCriteria(), listEvaluations(), listPrices()])
       .then(([o, c, e, p]) => { if (alive) { setOffers(o); setCriteria(c); setEvals(e); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) } })
       .catch((e) => { if (alive) setLoadErr(errText(e)) })
+    // Names for equipment offered in other projects: reference equipment and its department.
+    Promise.all([listAllReferences(), listDepartmentMasters()])
+      .then(([r, d]) => { if (alive) { setRefs(r); setDeptNames(new Map(d.map((x) => [x.id, x.name]))) } })
+      .catch(() => { /* names fall back to the offer's own item */ })
     return () => { alive = false }
   }, [])
 
@@ -59,23 +79,49 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
   }, [tree])
   const lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines])
   const evalByOffer = useMemo(() => new Map(evals.map((e) => [e.offerId, e])), [evals])
+  // Mandatory gate criteria (Technical specifications, End User feedback): their scores show in the offers list.
+  const gateCriteria = useMemo(() => criteria.filter((c) => c.gate).sort((a, b) => a.order - b.order), [criteria])
+  const shortName = (name: string) => /technical/i.test(name) ? 'Technical' : /end user/i.test(name) ? 'End User' : name
 
-  const itemLabel = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? `CAPEX ${o.capexLine}` : lineById.get(o.lineId ?? '')?.label ?? 'Project equipment (other project)')
-  // In scope: this project's equipment offers, plus CAPEX replacement offers (not project-bound).
-  const scoped = (offers ?? []).filter((o) => o.offerFor === OFFER_FOR.Capex || (o.lineId && lineById.has(o.lineId)))
-  const needle = q.trim().toLowerCase()
-  const visible = scoped
-    .filter((o) => stream === 'all' || (stream === 'capex' ? o.offerFor === OFFER_FOR.Capex : o.offerFor === OFFER_FOR.Project))
-    .filter((o) => !needle || [o.reference, o.supplier, o.brand, o.model, itemLabel(o)].some((s) => s.toLowerCase().includes(needle)))
+  const refById = useMemo(() => new Map(refs.map((r) => [r.id, r])), [refs])
+  const itemLabel = (o: Offer) => (o.offerFor === OFFER_FOR.Capex ? `CAPEX ${o.capexLine}`
+    : lineById.get(o.lineId ?? '')?.label ?? (o.refId && refById.get(o.refId)?.name) ?? 'Project equipment (other project)')
+  const isMine = (o: Offer) => !!o.lineId && lineById.has(o.lineId)
+  // Scope: every project's offers (grouped per equipment), or only this project's, plus CAPEX offers (not project-bound).
+  const scoped = (offers ?? []).filter((o) => o.offerFor === OFFER_FOR.Capex || scope === 'all' || isMine(o))
+  const streamed = scoped.filter((o) => stream === 'all' || (stream === 'capex' ? o.offerFor === OFFER_FOR.Capex : o.offerFor === OFFER_FOR.Project))
   const pending = scoped.filter((o) => o.status === OFFER_STATUS.Pending).length
 
-  const groups = useMemo(() => {
+  // Per equipment: reference equipment across projects, else the manual line, else the CAPEX line.
+  const equipment = useMemo(() => {
     const m = new Map<string, Offer[]>()
-    for (const o of scoped) m.set(itemKey(o), [...(m.get(itemKey(o)) ?? []), o])
-    return [...m.entries()].map(([key, list]) => ({ key, label: itemLabel(list[0]), rows: rankGroup(list, evalByOffer) }))
-      .sort((a, b) => a.label.localeCompare(b.label))
+    for (const o of streamed) { const k = equipKey(o); m.set(k, [...(m.get(k) ?? []), o]) }
+    return [...m.entries()].map(([key, list]): EquipGroup => {
+      const o = list[0]
+      const ref = o.refId ? refById.get(o.refId) : undefined
+      const line = lineById.get(o.lineId ?? '')
+      const name = o.offerFor === OFFER_FOR.Capex ? o.capexLine || 'CAPEX line' : ref?.name || line?.name || 'Manual line (other project)'
+      const sub = o.offerFor === OFFER_FOR.Capex ? 'CAPEX replacement plan'
+        : ref ? [deptNames.get(ref.departmentId), ref.refCode].filter(Boolean).join(' · ') : 'Manual line'
+      const accepted = list.filter((x) => x.status === OFFER_STATUS.Approved).length
+      return {
+        key, name, sub, capex: o.offerFor === OFFER_FOR.Capex, rows: rankGroup(list, evalByOffer), accepted,
+        pending: list.filter((x) => x.status === OFFER_STATUS.Pending || x.status === OFFER_STATUS.Clarification).length,
+        rejected: list.filter((x) => x.status === OFFER_STATUS.Rejected).length, mine: list.filter(isMine).length,
+      }
+    }).sort((a, b) => Number(a.accepted >= TARGET) - Number(b.accepted >= TARGET) || a.name.localeCompare(b.name))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offers, evals, lines])
+  }, [offers, evals, lines, refs, deptNames, scope, stream])
+  const metCount = equipment.filter((g) => g.accepted >= TARGET).length
+  const pendingEquip = equipment.filter((g) => g.pending > 0).length
+  const acceptedOffers = equipment.reduce((s, g) => s + g.accepted, 0)
+  const needle = q.trim().toLowerCase()
+  const shown = equipment
+    .filter((g) => focus === 'all' || (focus === 'met' ? g.accepted >= TARGET : focus === 'short' ? g.accepted < TARGET : g.pending > 0))
+    .filter((g) => !needle || g.name.toLowerCase().includes(needle) || g.sub.toLowerCase().includes(needle)
+      || g.rows.some(({ offer: o }) => [o.reference, o.supplier, o.brand, o.model].some((s) => s.toLowerCase().includes(needle))))
+  const toggleOpen = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const groups = equipment.map((g) => ({ key: g.key, label: g.name, sub: g.sub, rows: g.rows }))
 
   if (!project) {
     return (
@@ -116,36 +162,99 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
       </div>
 
       {tab === 'offers' && (
-        <section className="table-card">
-          <div className="card-head">
-            <div className="segmented" role="tablist">
+        <>
+          <div className="offers-toolbar">
+            <div className="segmented" role="tablist" aria-label="Which projects">
+              <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}><Globe size={14} /> All projects</button>
+              <button className={scope === 'mine' ? 'on' : ''} onClick={() => setScope('mine')}><Hospital size={14} /> {project.name} only</button>
+            </div>
+            <div className="segmented" role="tablist" aria-label="Offer type">
               {(['all', 'project', 'capex'] as const).map((s) => (
                 <button key={s} className={stream === s ? 'on' : ''} onClick={() => setStream(s)}>{s === 'all' ? 'All' : s === 'project' ? 'Project equipment' : 'CAPEX replacement'}</button>
               ))}
             </div>
-            <label className="table-search"><Search /><input className="input" placeholder="Search reference, supplier, item…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           </div>
-          {!offers && !loadErr && <div className="dropdown-empty">Loading…</div>}
-          {offers && visible.length === 0 && (
-            <EmptyState icon={<ClipboardCheck />} title={scoped.length ? 'No matching offers' : 'No offers yet'}>
-              {!scoped.length && 'Supply Chain or Commercial submits supplier offers here; Biomedical evaluates them.'}
-            </EmptyState>
-          )}
-          {visible.length > 0 && (
-            <div className="table-scroll">
-              <table className="data static">
-                <thead><tr><th>Offer</th><th>For</th><th>Supplier</th><th className="r">Qty</th><th className="r">Unit Price</th><th>Status</th><th>Evaluation</th><th /></tr></thead>
-                <tbody>
-                  {visible.map((o) => {
-                    const e = evalByOffer.get(o.id)
-                    return (
-                      <tr key={o.id}>
-                        <td><div className="cell-name">{o.reference}</div><div className="cell-sub">{o.offerDate} · {label(SubmittedByRole, o.submittedByRole) || '—'}</div></td>
-                        <td><div>{itemLabel(o)}</div><div className="cell-sub">{label(OfferFor, o.offerFor)}</div></td>
+
+          <div className="kpis">
+            <OfferKpi icon={<Boxes />} tone="accent" label="Equipment with offers" value={equipment.length} sub={`${streamed.length} offers · target ${TARGET} accepted each`} active={focus === 'all'} onClick={() => setFocus('all')} />
+            <OfferKpi icon={<Target />} tone="ok" label="Target reached" value={metCount} sub={`${TARGET}+ accepted offers`} active={focus === 'met'} onClick={() => setFocus(focus === 'met' ? 'all' : 'met')}
+              meter={equipment.length ? metCount / equipment.length : 0} />
+            <OfferKpi icon={<CircleAlert />} tone="bad" label="Below target" value={equipment.length - metCount} sub={`Fewer than ${TARGET} accepted`} active={focus === 'short'} onClick={() => setFocus(focus === 'short' ? 'all' : 'short')} />
+            <OfferKpi icon={<Hourglass />} tone="warn" label="Awaiting evaluation" value={pendingEquip} sub={`${pending} offer${pending === 1 ? '' : 's'} pending · ${acceptedOffers} accepted`} active={focus === 'pending'} onClick={() => setFocus(focus === 'pending' ? 'all' : 'pending')} />
+          </div>
+
+          <section className="table-card">
+            <div className="card-head">
+              <div>
+                <h2 className="section-title" style={{ margin: 0 }}>Offers per equipment</h2>
+                <div className="page-sub">{scope === 'all' ? 'Every project’s offers for the same equipment together' : `Offers submitted for ${project.name}`}, plus CAPEX lines. Click an equipment to see its offers.</div>
+              </div>
+              <label className="table-search"><Search /><input className="input" placeholder="Search equipment, supplier, reference…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+            </div>
+            {!offers && !loadErr && <div className="dropdown-empty">Loading…</div>}
+            {offers && shown.length === 0 && (
+              <EmptyState icon={<ClipboardCheck />} title={scoped.length ? 'No matching equipment' : 'No offers yet'}>
+                {!scoped.length && 'Supply Chain or Commercial submits supplier offers here; Biomedical evaluates them.'}
+              </EmptyState>
+            )}
+            <div className="equip-offers">
+              {shown.map((g) => {
+                const isOpen = open.has(g.key)
+                const met = g.accepted >= TARGET
+                const top = g.rows.find((r) => r.rank === 1)
+                return (
+                  <div key={g.key} className={`eo-item${isOpen ? ' open' : ''}${met ? ' met' : ''}`}>
+                    <button type="button" className="eo-head" onClick={() => toggleOpen(g.key)} aria-expanded={isOpen}>
+                      <ChevronDown className="eo-chev" />
+                      <span className={`kpi-icon tint-${g.capex ? 'info' : 'accent'}`}>{g.capex ? <ClipboardCheck /> : <Boxes />}</span>
+                      <span className="eo-name">
+                        <b>{g.name}</b>
+                        <span className="cell-sub">{g.sub}{scope === 'all' && g.mine > 0 && !g.capex ? ` · ${g.mine} from ${project.name}` : ''}</span>
+                      </span>
+                      <span className="eo-progress" title={`${g.accepted} of ${TARGET} accepted offers`}>
+                        <span className="eo-dots" aria-hidden="true">
+                          {Array.from({ length: Math.max(TARGET, g.accepted) }, (_, i) => <span key={i} className={i < g.accepted ? 'on' : ''} />)}
+                        </span>
+                        <span className={`eo-count ${met ? 'ok' : ''}`}>{met ? <CircleCheck size={14} /> : null}{g.accepted} / {TARGET} accepted</span>
+                      </span>
+                      <span className="eo-stats">
+                        <span><b>{g.rows.length}</b> offers</span>
+                        {g.pending > 0 && <StatusPill tone="warn">{g.pending} pending</StatusPill>}
+                        {g.rejected > 0 && <StatusPill tone="bad">{g.rejected} rejected</StatusPill>}
+                      </span>
+                      <span className="eo-top">
+                        {top ? <><span className="cell-sub">Top ranked</span><b>{top.offer.supplier}</b><span className="cell-sub">{top.offer.unitPrice != null ? money(top.offer.unitPrice, top.offer.currency) : ''}</span></>
+                          : <span className="cell-sub">No eligible offer yet</span>}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div className="table-scroll eo-body">
+                        <table className="data static">
+                          <thead><tr><th className="r">Rank</th><th>Offer</th><th>For</th><th>Supplier</th><th className="r">Qty</th><th className="r">Unit Price</th><th>Status</th>
+                            {gateCriteria.map((c) => <th key={c.id} className="r" title={`${c.name} (mandatory gate, out of 5)`}>{shortName(c.name)}</th>)}
+                            <th>Evaluation</th><th /></tr></thead>
+                          <tbody>
+                            {g.rows.map(({ offer: o, rank }) => {
+                              const e = evalByOffer.get(o.id)
+                              return (
+                                <tr key={o.id} className={rank === 1 ? 'rank-first' : ''}>
+                                  <td className="r">{rank != null ? <span className={`rank-badge${rank === 1 ? ' gold' : ''}`} aria-label={`Rank ${rank}`}>{rank === 1 ? <Trophy /> : rank}</span> : <span className="cell-sub">—</span>}</td>
+                                  <td><div className="cell-name">{o.reference}</div><div className="cell-sub">{o.offerDate} · {label(SubmittedByRole, o.submittedByRole) || '—'}</div></td>
+                                  <td><div>{isMine(o) || o.offerFor === OFFER_FOR.Capex ? itemLabel(o) : 'Other project'}</div><div className="cell-sub">{label(OfferFor, o.offerFor)}</div></td>
                         <td><div>{o.supplier}</div><div className="cell-sub">{[o.brand, o.model].filter(Boolean).join(' · ') || '—'}</div></td>
                         <td className="r">{o.quantity ?? '—'}</td>
                         <td className="r nowrap">{o.unitPrice != null ? money(o.unitPrice, o.currency) : '—'}</td>
                         <td><StatusPill tone={statusTone(o.status)}>{label(OfferStatus, o.status)}</StatusPill></td>
+                        {gateCriteria.map((c) => {
+                          const a = e?.answers[c.id]
+                          return (
+                            <td key={c.id} className="r nowrap">
+                              {a && 'score' in a
+                                ? <span className={`gate-score ${a.score >= GATE_PASS ? 'ok' : 'bad'}`}><b>{a.score}</b><span className="cell-sub"> / 5</span></span>
+                                : a ? <span className="cell-sub">N/A</span> : <span className="cell-sub">—</span>}
+                            </td>
+                          )
+                        })}
                         <td>
                           {e ? <><StatusPill tone={decisionTone(e.decision)}>{label(Decision, e.decision)}</StatusPill>
                             <div className="cell-sub">{e.overallScore != null ? `${e.overallScore.toFixed(1)} / 100` : e.gateScore != null ? `Gate ${e.gateScore.toFixed(2)} / 5` : ''}</div></>
@@ -157,13 +266,18 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
                             : <span className="cell-sub" title="Biomedical Engineers evaluate offers"><Lock size={12} /> Biomedical</span>}
                         </td>
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          )}
-        </section>
+          </section>
+        </>
       )}
 
       {tab === 'ranking' && (
@@ -175,7 +289,7 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
                 <span className="kpi-icon tint-accent"><Trophy /></span>
                 <div style={{ minWidth: 0 }}>
                   <h2 className="section-title" style={{ margin: 0 }}>{g.label}</h2>
-                  <div className="page-sub">{g.rows.length} offer{g.rows.length === 1 ? '' : 's'} · ranked only against each other</div>
+                  <div className="page-sub">{g.sub ? `${g.sub} · ` : ''}{g.rows.length} offer{g.rows.length === 1 ? '' : 's'} · ranked only against each other</div>
                 </div>
               </div>
               <div className="table-scroll">
@@ -445,10 +559,24 @@ function UserPicker({ value, onChange }: { value?: UserRef; onChange: (u?: UserR
     return () => { alive = false; clearTimeout(t) }
   }, [text, open])
 
-  if (value) {
+  // An End User saved on the evaluation comes with its name only: load email and business unit once.
+  const [loaded, setLoaded] = useState<UserRef>()
+  const needsLoad = !!value && !value.email && !value.businessUnit
+  useEffect(() => {
+    if (!needsLoad || !value) return
+    let alive = true
+    getUser(value.id).then((u) => { if (alive) setLoaded(u) }).catch(() => { /* keep the saved name */ })
+    return () => { alive = false }
+  }, [needsLoad, value])
+  const shown = value && needsLoad && loaded?.id === value.id ? loaded : value
+
+  if (shown) {
     return (
       <div className="picked-user">
-        <span>{value.name}{value.email && <span className="cell-sub"> · {value.email}</span>}</span>
+        <span>
+          {shown.name}{shown.email && <span className="cell-sub"> · {shown.email}</span>}
+          {shown.businessUnit && <div className="cell-sub"><Building2 size={12} /> {shown.businessUnit}</div>}
+        </span>
         <button type="button" className="btn btn-ghost" onClick={() => { onChange(undefined); setText(''); setResults(undefined) }}>Change</button>
       </div>
     )
@@ -462,11 +590,24 @@ function UserPicker({ value, onChange }: { value?: UserRef; onChange: (u?: UserR
           {results.length === 0 && <div className="dropdown-empty">No matching users</div>}
           {results.map((u) => (
             <button type="button" key={u.id} onClick={() => { onChange(u); setOpen(false) }}>
-              <span className="cell-name">{u.name}</span><span className="cell-sub">{u.email}</span>
+              <span className="cell-name">{u.name}</span><span className="cell-sub">{[u.email, u.businessUnit].filter(Boolean).join(' · ')}</span>
             </button>
           ))}
         </div>
       )}
     </div>
+  )
+}
+
+function OfferKpi({ icon, tone, label: title, value, sub, active, onClick, meter }: {
+  icon: ReactNode; tone: 'accent' | 'ok' | 'warn' | 'bad'; label: string; value: number; sub: string; active: boolean; onClick: () => void; meter?: number
+}) {
+  return (
+    <button type="button" className={`kpi kpi-filter${tone === 'accent' ? '' : ` ${tone}`}${active ? ' active' : ''}`} onClick={onClick} aria-pressed={active}>
+      <div className="kpi-top"><span className={`kpi-icon tint-${tone}`}>{icon}</span><span className="kpi-label">{title}</span></div>
+      <div className="kpi-value nowrap">{value}</div>
+      <div className="kpi-ctx">{sub}</div>
+      {meter != null && <div className="kpi-meter" aria-hidden="true"><span style={{ width: `${Math.round(meter * 100)}%` }} /></div>}
+    </button>
   )
 }

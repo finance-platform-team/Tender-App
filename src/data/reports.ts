@@ -55,15 +55,25 @@ const MEP: Column[] = [
 export function buildReport(type: ReportType, view: PricingView, c: Ctx): Report {
   const title = REPORT_TYPES.find((t) => t.id === type)!.label
   const lines = placed(c.tree)
+  // BOQ: just where each item goes and how many.
+  if (type === 'boq') {
+    const columns: Column[] = [
+      { header: 'Department', width: 22 }, { header: 'Floor', width: 8 }, { header: 'Room', width: 14 },
+      { header: 'Equipment', width: 30 }, { header: 'Required Qty', width: 12, num: true },
+    ]
+    const rows: ReportRow[] = lines.map(({ d, r, l }) => ({ cells: [deptTitle(d), dash(d.floor), r.roomMark, l.name, l.requiredQty] }))
+    const req = lines.reduce((s, x) => s + x.l.requiredQty, 0)
+    return { type, title, columns, rows, footer: [['Total', null, null, `${lines.length} line(s)`, req]] }
+  }
   if (type !== 'summary') {
-    const columns = [...BASE, ...(type !== 'boq' ? SPECS : []), ...(type === 'requirements' ? MEP : [])]
+    const columns = [...BASE, ...SPECS, ...(type === 'requirements' ? MEP : [])]
     let noMep = 0
     const rows: ReportRow[] = lines.map(({ d, r, l }) => {
       const cells: Cell[] = [
         deptTitle(d), dash(d.floor), r.roomMark, r.beds, l.refId ? c.refCodes.get(l.refId) ?? '' : 'Manual', l.name,
         `${l.factor} ${label(QuantityBasis, l.quantityBasis)}`.trim(), l.refId ? l.standardizedQty : null, l.requiredQty,
       ]
-      if (type !== 'boq') cells.push(dash(label(EquipmentType, l.equipmentType)), dash(label(Essentiality, l.essentiality)), dash(l.brand), dash(l.model), l.refId ? 'Governed standard' : 'Manual line')
+      cells.push(dash(label(EquipmentType, l.equipmentType)), dash(label(Essentiality, l.essentiality)), dash(l.brand), dash(l.model), l.refId ? 'Governed standard' : 'Manual line')
       if (type === 'requirements') {
         const m = mepForLine(c.meps, l)
         if (!m) { noMep++; cells.push('No mapped MEP record', ...Array(MEP.length - 1).fill('')) }

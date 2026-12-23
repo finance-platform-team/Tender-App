@@ -80,6 +80,14 @@
         "businessunits": {
           "entitySetName": "businessunits",
           "logicalName": "businessunit"
+        },
+        "equipmentspecifications": {
+          "entitySetName": "tnd_equipmentspecs",
+          "logicalName": "tnd_equipmentspec"
+        },
+        "equipmentspecificationitems": {
+          "entitySetName": "tnd_equipmentspecitems",
+          "logicalName": "tnd_equipmentspecitem"
         }
       },
       "environmentVariableName": ""

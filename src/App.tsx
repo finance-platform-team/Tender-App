@@ -6,6 +6,7 @@ import { Dashboard } from './pages/Dashboard'
 import { DesignIntake } from './pages/DesignIntake'
 import { ProjectWorkspace } from './pages/workspace/ProjectWorkspace'
 import { DepartmentReference } from './pages/DepartmentReference'
+import { EquipmentSpecs } from './pages/EquipmentSpecs'
 import { PriceMaster } from './pages/PriceMaster'
 import { Budget } from './pages/Budget'
 import { OffersEvaluation } from './pages/OffersEvaluation'
@@ -72,6 +73,7 @@ export default function App() {
               : page === 'intake' ? <DesignIntake onNavigate={navigate} />
               : page === 'workspace' ? <ProjectWorkspace onNavigate={navigate} />
               : page === 'reference' ? <DepartmentReference />
+              : page === 'specs' ? <EquipmentSpecs />
               : page === 'prices' ? <PriceMaster />
               : page === 'budget' ? <Budget onNavigate={navigate} />
               : page === 'offers' ? <OffersEvaluation onNavigate={navigate} />

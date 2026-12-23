@@ -40,6 +40,20 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "tnd_equipmentspecitems": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_equipmentspecitemid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tnd_equipmentspecs": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_equipmentspecid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "tnd_evaluationcriterions": {
     "tableId": "",
     "version": "",

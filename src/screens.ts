@@ -1,7 +1,7 @@
-// The 8 screens of the SRS (§5.1), with the user stories each one delivers.
+// The 8 screens of the SRS (§5.1), with the user stories each one delivers, plus Equipment Specs (requested outside the SRS).
 export type PageId =
   | 'dashboard' | 'intake' | 'workspace'
-  | 'reference' | 'prices'
+  | 'reference' | 'specs' | 'prices'
   | 'budget' | 'offers' | 'reports'
 
 export interface ScreenMeta {
@@ -42,6 +42,11 @@ export const SCREENS: ScreenMeta[] = [
     id: 'reference', title: 'Department Equipment Reference', group: 'Governance', step: 5,
     purpose: 'Governed essential-equipment standard per department, shared across all projects.',
     stories: [{ id: '#81271', title: 'Maintain Governed Department Equipment Reference' }],
+  },
+  {
+    id: 'specs', title: 'Equipment Specs', group: 'Governance', step: 5,
+    purpose: 'Technical specification library per equipment, shared across all projects.',
+    stories: [],
   },
   {
     id: 'prices', title: 'Price Master', group: 'Governance', step: 6,

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { FileInput, FileSpreadsheet, FolderKanban, LayoutDashboard, ListChecks, Scale, Tags, Wallet } from 'lucide-react'
+import { ClipboardList, FileInput, FileSpreadsheet, FolderKanban, LayoutDashboard, ListChecks, Scale, Tags, Wallet } from 'lucide-react'
 import type { PageId } from '../screens'
 
 export const PAGE_ICONS: Record<PageId, ReactNode> = {
@@ -7,6 +7,7 @@ export const PAGE_ICONS: Record<PageId, ReactNode> = {
   intake: <FileInput />,
   workspace: <FolderKanban />,
   reference: <ListChecks />,
+  specs: <ClipboardList />,
   prices: <Tags />,
   budget: <Wallet />,
   offers: <Scale />,

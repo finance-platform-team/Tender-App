@@ -811,3 +811,14 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
   .theme-toggle::before { transition: none; }
   .theme-toggle button.on svg { animation: none; }
 }
+
+/* ---------- Equipment Specs ---------- */
+.spec-about { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.spec-about dt { color: var(--muted); }
+.spec-about dd { margin: 0; white-space: pre-line; }
+.spec-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 12px; }
+.spec-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.spec-table td { vertical-align: top; }
+.spec-desc { font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.spec-section th { text-align: left; background: var(--accent-bg); color: var(--primary); font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+@media (max-width: 640px) { .spec-about { grid-template-columns: 1fr; gap: 2px; } .spec-about dd { margin-bottom: 8px; } }

@@ -685,10 +685,7 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 
 /* ---------- Reports ---------- */
 .report-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
-.report-controls .field { min-width: 280px; margin: 0; }
 .report-table td, .report-table th { white-space: nowrap; }
-.report-group td { background: var(--accent-bg); font-family: var(--font-head); font-weight: 600; }
-.report-subtotal td { font-weight: 600; border-bottom: 1px solid var(--line); }
 
 /* System-set fields (e.g. Creation Date) */
 .input[readonly] { background: var(--hover-bg); color: var(--muted); cursor: default; }

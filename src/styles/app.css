@@ -323,6 +323,22 @@ table.data .r { text-align: right; font-variant-numeric: tabular-nums; }
 .input.invalid, .select.invalid { border-color: var(--bad); }
 .input[type="date"]::-webkit-calendar-picker-indicator { filter: var(--picker-icon-filter); cursor: pointer; }
 
+/* A long list that always opens under its field and scrolls. Browsers without base-select keep their own list. */
+@supports (appearance: base-select) {
+  .select-below, .select-below::picker(select) { appearance: base-select; }
+  .select-below { align-items: center; }
+  .select-below::picker-icon { transition: rotate var(--t-fast); }
+  .select-below:open::picker-icon { rotate: 180deg; }
+  .select-below::picker(select) {
+    position-area: block-end span-inline-end; position-try-fallbacks: none;
+    width: anchor-size(width); max-height: min(300px, 100% - 8px); overflow-y: auto; margin: 4px 0;
+    padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: var(--drawer-shadow);
+  }
+  .select-below option { padding: 8px 10px; border-radius: 6px; }
+  .select-below option:hover, .select-below option:focus-visible { background: var(--hover-bg); outline: none; }
+  .select-below option:checked { background: var(--accent-bg); font-weight: 600; }
+}
+
 /* ---------- Drawer ---------- */
 .scrim { position: fixed; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .24s var(--ease); z-index: 66; }
 .scrim.open { opacity: 1; pointer-events: auto; }

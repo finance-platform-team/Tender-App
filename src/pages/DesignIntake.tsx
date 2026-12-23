@@ -99,7 +99,7 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
   const region = units?.find((u) => u.id === value)?.region
   return (
     <Field label="Hospital" required hint={error ?? (region ? `Region: ${region}` : typed ? 'Typed earlier. Pick the Business Unit to link it.' : 'From the Business Units list')}>
-      <select className="input" value={value} onChange={(e) => onChange(units?.find((u) => u.id === e.target.value))} disabled={!units}>
+      <select className="input select-below" value={value} onChange={(e) => onChange(units?.find((u) => u.id === e.target.value))} disabled={!units}>
         <option value="">{!units && !error ? 'Loading…' : typed || 'Select a business unit…'}</option>
         {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
       </select>

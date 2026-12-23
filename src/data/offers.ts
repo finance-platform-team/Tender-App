@@ -4,8 +4,8 @@ import {
   RolesService, SystemusersService, Tnd_evaluationcriterionsService, Tnd_offerevaluationscoresService, Tnd_offerevaluationsService, Tnd_offersService,
   Tnd_pricemastersService,
 } from '../generated'
-import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
-import { bind, unwrap } from './repo'
+import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice, today } from './choices'
+import { bind, getAllRows, unwrap } from './repo'
 import { createPrice, type PriceRecord } from './prices'
 
 type Row = Record<string, unknown>
@@ -13,7 +13,6 @@ const asRec = <T,>(rec: Row) => rec as unknown as T
 const str = (r: Row, k: string) => (r[k] == null ? '' : String(r[k]))
 const num = (r: Row, k: string) => (r[k] == null || r[k] === '' ? undefined : Number(r[k]))
 const lookup = (r: Row, k: string) => (r[`_${k}_value`] as string | undefined) || undefined
-const today = () => new Date().toISOString().slice(0, 10)
 
 /* ---------- choices ---------- */
 
@@ -54,7 +53,7 @@ async function currentUserId(): Promise<string | undefined> {
     filters.push(`domainname eq '${upn}'`, `internalemailaddress eq '${upn}'`)
   }
   for (const filter of filters) {
-    const r = await SystemusersService.getAll({ select: ['systemuserid'], filter: `${filter} and isdisabled eq false`, top: 1 })
+    const r = await getAllRows(SystemusersService, { select: ['systemuserid'], filter: `${filter} and isdisabled eq false`, top: 1 })
     const id = r.success ? (r.data?.[0] as unknown as Row | undefined)?.systemuserid : undefined
     if (id) return String(id)
   }
@@ -64,7 +63,7 @@ async function currentUserId(): Promise<string | undefined> {
 export async function loadAccess(): Promise<Access> {
   const userId = await currentUserId()
   if (!userId) return { roles: [], canSubmit: false, canEvaluate: false, note: 'Could not identify your Dataverse user.' }
-  const rows = unwrap(await RolesService.getAll({
+  const rows = unwrap(await getAllRows(RolesService, {
     select: ['name'], filter: `systemuserroles_association/any(u:u/systemuserid eq ${userId})`,
   }), 'Load your roles')
   const names = [...new Set(rows.map((r) => String((r as unknown as Row).name ?? '').trim()))]
@@ -93,7 +92,7 @@ const toUserRef = (r: Row): UserRef => ({
 
 export async function searchUsers(text: string): Promise<UserRef[]> {
   const q = text.trim().replace(/'/g, "''")
-  const rows = unwrap(await SystemusersService.getAll({
+  const rows = unwrap(await getAllRows(SystemusersService, {
     select: USER_SELECT,
     filter: `isdisabled eq false and accessmode eq 0${q ? ` and (contains(fullname,'${q}') or contains(internalemailaddress,'${q}'))` : ''}`,
     orderBy: ['fullname asc'], top: 25,
@@ -147,7 +146,7 @@ function toOffer(r: Row): Offer {
 }
 
 export async function listAllOffers(): Promise<Offer[]> {
-  const rows = unwrap(await Tnd_offersService.getAll({ filter: 'statecode eq 0', orderBy: ['createdon desc'] }), 'Load offers')
+  const rows = unwrap(await getAllRows(Tnd_offersService, { filter: 'statecode eq 0', orderBy: ['createdon desc'] }), 'Load offers')
   return rows.map((x) => toOffer(x as unknown as Row))
 }
 
@@ -181,6 +180,8 @@ export async function submitOffer(i: OfferInput, attachment?: File): Promise<Off
   if (!i.supplier.trim() || i.currency == null || !(Number(i.quantity) > 0) || !(Number(i.unitPrice) > 0) || !i.offerDate || !i.reference.trim()) {
     throw new Error(REQUIRED_OFFER_MSG) // AC-03
   }
+  if (!Number.isInteger(Number(i.quantity))) throw new Error('Quantity Ordered must be a whole number')
+  if (i.offerDate > today()) throw new Error("Offer Date can't be in the future")
   if (attachment && attachment.size > MAX_OFFER_FILE_BYTES) throw new Error('The document exceeds the 10 MB limit')
   const project = i.offerFor === OFFER_FOR.Project
   const rec: Row = {
@@ -228,7 +229,7 @@ export interface Criterion {
 }
 
 export async function listCriteria(): Promise<Criterion[]> {
-  const rows = unwrap(await Tnd_evaluationcriterionsService.getAll({ filter: 'statecode eq 0', orderBy: ['tnd_sortorder asc'] }), 'Load criteria')
+  const rows = unwrap(await getAllRows(Tnd_evaluationcriterionsService, { filter: 'statecode eq 0', orderBy: ['tnd_sortorder asc'] }), 'Load criteria')
   return rows.map((x) => {
     const r = x as unknown as Row
     let options: Criterion['options'] = []
@@ -259,8 +260,8 @@ export interface Evaluation {
 
 export async function listEvaluations(): Promise<Evaluation[]> {
   const [evs, scores] = await Promise.all([
-    Tnd_offerevaluationsService.getAll({ filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load evaluations')),
-    Tnd_offerevaluationscoresService.getAll({ filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load scores')),
+    getAllRows(Tnd_offerevaluationsService, { filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load evaluations')),
+    getAllRows(Tnd_offerevaluationscoresService, { filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load scores')),
   ])
   const byEval = new Map<string, Row[]>()
   for (const s of scores) {
@@ -368,7 +369,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
     tnd_decision: decision, tnd_note: i.note.trim(), tnd_setversion: version,
     'tnd_EndUserSelected@odata.bind': i.endUserId ? bind('systemusers', i.endUserId) : null,
   }
-  if (!i.endUserId) delete evalRec['tnd_EndUserSelected@odata.bind']
+  // Null clears a user saved earlier; with none saved there is nothing to clear.
+  if (!i.endUserId && !i.existing?.endUserId) delete evalRec['tnd_EndUserSelected@odata.bind']
   let evalId = i.existing?.id
   if (evalId) unwrap(await Tnd_offerevaluationsService.update(evalId, asRec(evalRec)), 'Save evaluation')
   else {
@@ -404,7 +406,7 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
   let priceNote = ''
   if (decision === DECISION.Approved) {
     const already = i.prices.some((p) => p.relatedOfferId === i.offer.id)
-      || unwrap(await Tnd_pricemastersService.getAll({ select: ['tnd_pricemasterid'], filter: `_tnd_relatedoffer_value eq ${i.offer.id}`, top: 1 }), 'Check Price Master').length > 0
+      || unwrap(await getAllRows(Tnd_pricemastersService, { select: ['tnd_pricemasterid'], filter: `_tnd_relatedoffer_value eq ${i.offer.id}`, top: 1 }), 'Check Price Master').length > 0
     if (already) priceNote = 'already in Price Master'
     else if (!i.offer.refId && !i.offer.lineId) priceNote = 'not added to Price Master — the offer is not linked to reference equipment or a project line'
     else {

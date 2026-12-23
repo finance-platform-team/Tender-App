@@ -31,7 +31,7 @@ function placed(tree: ProjectTree) {
   for (const l of tree.lines) if (!l.isRemoved) linesByRoom.set(l.roomId, [...(linesByRoom.get(l.roomId) ?? []), l])
   const out = []
   for (const d of [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || compareFloors(a.floor, b.floor))) {
-    for (const r of [...(roomsByDept.get(d.id) ?? [])].sort((a, b) => a.roomMark.localeCompare(b.roomMark))) {
+    for (const r of [...(roomsByDept.get(d.id) ?? [])].sort((a, b) => a.roomMark.localeCompare(b.roomMark, undefined, { numeric: true }))) {
       for (const l of linesByRoom.get(r.id) ?? []) out.push({ d, r, l })
     }
   }
@@ -102,8 +102,9 @@ export function buildReport(type: ReportType, c: Ctx): Report {
   ]
   const items = new Map<string, { ref: string; name: string; rooms: Set<string>; qty: number; unit?: number; total: number; priced: boolean; status: string }>()
   for (const { r, l } of lines) {
-    const key = l.refId ? `ref:${l.refId}` : `manual:${l.name.trim().toLowerCase()}`
     const b = byId.get(l.id)
+    // Manual lines are priced one by one: only lines with the same price share a row, so the rows always add up to the total.
+    const key = l.refId ? `ref:${l.refId}` : `manual:${l.name.trim().toLowerCase()}:${b?.status}:${b?.unitCost ?? ''}`
     const it = items.get(key) ?? { ref: l.refId ? c.refCodes.get(l.refId) ?? '' : 'Manual', name: l.name, rooms: new Set<string>(), qty: 0, total: 0, priced: true, status: 'Priced' }
     it.rooms.add(r.id)
     it.qty += l.requiredQty

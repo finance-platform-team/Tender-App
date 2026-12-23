@@ -4,6 +4,7 @@ import {
   BusinessunitsService, Cr603_chklst_departmentsesService, Tnd_boqprojectsService, Tnd_projectdepartmentsService,
   Tnd_roomequipmentlinesService, Tnd_roomsService, Tnd_sourcefilesService,
 } from '../generated'
+import type { IGetAllOptions } from '../generated/models/CommonModels'
 import type { Tnd_boqprojects } from '../generated/models/Tnd_boqprojectsModel'
 import type { Tnd_projectdepartments } from '../generated/models/Tnd_projectdepartmentsModel'
 import type { Tnd_rooms } from '../generated/models/Tnd_roomsModel'
@@ -17,9 +18,34 @@ import type { BusinessUnitRef, DepartmentMaster, EquipmentLine, Project, Project
 export function unwrap<T>(r: IOperationResult<T>, what: string): T {
   if (!r.success) {
     const msg = (r.error as { message?: string } | undefined)?.message ?? 'Unknown error'
+    // Dataverse names the missing privilege; say it in words the user can act on.
+    if (/missing prv|privilege/i.test(msg)) throw new Error(`${what}: you don't have permission. Ask an administrator to check your Tender role.`)
     throw new Error(`${what}: ${msg}`)
   }
   return r.data
+}
+
+/** Dataverse's largest page. The SDK asks for 500 unless told otherwise and never fetches the next page by itself. */
+const PAGE_SIZE = 5000
+
+/**
+ * getAll that really returns every row: without it a list stops at the first page with no error, so a large
+ * project would show too few lines and too low a budget. A failed page fails the whole read.
+ */
+export async function getAllRows<T>(
+  service: { getAll: (o?: IGetAllOptions) => Promise<IOperationResult<T[]>> }, options: IGetAllOptions = {},
+): Promise<IOperationResult<T[]>> {
+  if (options.top) return service.getAll(options)
+  const rows: T[] = []
+  let skipToken: string | undefined
+  do {
+    const r = await service.getAll({ ...options, maxPageSize: PAGE_SIZE, ...(skipToken && { skipToken }) })
+    if (!r.success) return r
+    rows.push(...r.data)
+    if (r.skipToken && r.skipToken === skipToken) throw new Error('Loading stopped: Dataverse returned the same page twice')
+    skipToken = r.skipToken
+  } while (skipToken)
+  return { success: true, data: rows }
 }
 
 /** Value for a "Lookup@odata.bind" field. */
@@ -118,7 +144,7 @@ function toSourceFile(x: Tnd_sourcefiles): SourceFile {
 
 export async function listProjects(): Promise<Project[]> {
   const [res, units] = await Promise.all([
-    Tnd_boqprojectsService.getAll({ filter: ACTIVE, orderBy: ['tnd_name asc'] }),
+    getAllRows(Tnd_boqprojectsService, { filter: ACTIVE, orderBy: ['tnd_name asc'] }),
     // Only adds the region to each project, so the app still opens without it.
     listBusinessUnits().catch((): BusinessUnitRef[] => []),
   ])
@@ -128,7 +154,7 @@ export async function listProjects(): Promise<Project[]> {
 
 /** Active business units, each with its region. */
 export async function listBusinessUnits(): Promise<BusinessUnitRef[]> {
-  const rows = unwrap(await BusinessunitsService.getAll({
+  const rows = unwrap(await getAllRows(BusinessunitsService, {
     select: ['businessunitid', 'name', '_cr603_region_value'], filter: 'isdisabled eq false', orderBy: ['name asc'],
   }), 'Load business units')
   return rows.map((x) => {
@@ -145,7 +171,7 @@ export const TENDER_SYSTEM_TAG = 932100001
 
 /** Department master: only active departments whose System Tag is "Tender". */
 export async function listDepartmentMasters(): Promise<DepartmentMaster[]> {
-  const rows = unwrap(await Cr603_chklst_departmentsesService.getAll({
+  const rows = unwrap(await getAllRows(Cr603_chklst_departmentsesService, {
     select: ['cr603_chklst_departmentsid', 'cr603_department'],
     filter: `${ACTIVE} and cr603_systemtag eq ${TENDER_SYSTEM_TAG}`,
     orderBy: ['cr603_department asc'],
@@ -156,21 +182,21 @@ export async function listDepartmentMasters(): Promise<DepartmentMaster[]> {
 /** Loads a project's department → room → equipment tree and its source files. */
 export async function loadProjectTree(projectId: string): Promise<ProjectTree> {
   const [deptRows, fileRows] = await Promise.all([
-    Tnd_projectdepartmentsService.getAll({ filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_name asc'] }),
-    Tnd_sourcefilesService.getAll({ filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_uploaddate desc'] }),
+    getAllRows(Tnd_projectdepartmentsService, { filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_name asc'] }),
+    getAllRows(Tnd_sourcefilesService, { filter: `_tnd_project_value eq ${projectId} and ${ACTIVE}`, orderBy: ['tnd_uploaddate desc'] }),
   ])
   const departments = unwrap(deptRows, 'Load departments').map(toProjectDepartment)
   const sourceFiles = unwrap(fileRows, 'Load source files').map(toSourceFile)
 
   const rooms: Room[] = []
   for (const ids of chunks(departments.map((d) => d.id))) {
-    const r = await Tnd_roomsService.getAll({ filter: `(${anyOf('_tnd_projectdepartment_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_roommark asc'] })
+    const r = await getAllRows(Tnd_roomsService, { filter: `(${anyOf('_tnd_projectdepartment_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_roommark asc'] })
     rooms.push(...unwrap(r, 'Load rooms').map(toRoom))
   }
 
   const lines: EquipmentLine[] = []
   for (const ids of chunks(rooms.map((r) => r.id))) {
-    const r = await Tnd_roomequipmentlinesService.getAll({ filter: `(${anyOf('_tnd_room_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_name asc'] })
+    const r = await getAllRows(Tnd_roomequipmentlinesService, { filter: `(${anyOf('_tnd_room_value', ids)}) and ${ACTIVE}`, orderBy: ['tnd_name asc'] })
     lines.push(...unwrap(r, 'Load equipment lines').map(toLine))
   }
 

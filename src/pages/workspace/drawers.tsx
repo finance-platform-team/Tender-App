@@ -310,7 +310,7 @@ export function RoomDrawer({ open, room, department, existingRooms, onClose, onS
   onAddDone: (created: Room[]) => void
 }) {
   if (!room) return <AddRoomsDrawer open={open} department={department} existingRooms={existingRooms} onClose={onClose} onAdd={onAdd} onDone={onAddDone} />
-  return <EditRoomDrawer open={open} room={room} onClose={onClose} onSave={onSave} />
+  return <EditRoomDrawer open={open} room={room} existingRooms={existingRooms} onClose={onClose} onSave={onSave} />
 }
 
 type RoomRow = { key: number; mark: string; beds: string; spot: string }
@@ -408,8 +408,8 @@ function AddRoomsDrawer({ open, department, existingRooms, onClose, onAdd, onDon
   )
 }
 
-function EditRoomDrawer({ open, room, onClose, onSave }: {
-  open: boolean; room: Room; onClose: () => void; onSave: (input: RoomInput) => Promise<void>
+function EditRoomDrawer({ open, room, existingRooms, onClose, onSave }: {
+  open: boolean; room: Room; existingRooms: Room[]; onClose: () => void; onSave: (input: RoomInput) => Promise<void>
 }) {
   const init = () => ({ mark: room.roomMark, spot: room.remarkableSpot, beds: String(room.beds) })
   const [f, setF] = useState(init)
@@ -421,6 +421,9 @@ function EditRoomDrawer({ open, room, onClose, onSave }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!f.mark.trim()) { setErr('Enter a room mark to continue'); return }
+    if (existingRooms.some((r) => r.id !== room.id && r.projectDepartmentId === room.projectDepartmentId && same(r.roomMark, f.mark))) {
+      setErr(`${f.mark.trim()} already exists in this department`); return
+    }
     const beds = Number(f.beds)
     if (f.beds.trim() === '' || !Number.isInteger(beds) || beds < 0 || beds > MAX_BEDS) { setErr('Bed count must be between 0 and 300'); return } // AC-02/03
     setBusy(true)

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Boxes, Building2, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe, Hospital, Hourglass, Lock, Paperclip, Plus, Scale, Search, Send, ShieldCheck, Target, Trophy } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label } from '../data/choices'
+import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label, today } from '../data/choices'
 import { listPrices, money, type PriceRecord } from '../data/prices'
 import {
   DECISION, Decision, GATE_PASS, MAX_OFFER_FILE_BYTES, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
@@ -19,7 +19,6 @@ import { ChoiceSelect, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
 const errText = (e: unknown) => (e as Error).message
-const today = () => new Date().toISOString().slice(0, 10)
 const statusTone = (s?: number): Tone => (s === OFFER_STATUS.Approved ? 'ok' : s === OFFER_STATUS.Rejected ? 'bad' : 'warn')
 const decisionTone = (d?: number): Tone => (d === DECISION.Approved ? 'ok' : d === DECISION.Rejected ? 'bad' : d === DECISION.Clarification ? 'warn' : d === DECISION.Stage1Passed ? 'info' : 'none')
 
@@ -518,7 +517,7 @@ function SubmitOfferDrawer({ open, access, lines, projects, currentProjectId, un
             <Field label="Offer Unit Price" required><input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
           </div>
           <div className="form-row">
-            <Field label="Offer Date" required><input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label="Offer Date" required><input className="input" type="date" max={today()} value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
             <Field label="Technical Documents"><ChoiceSelect value={f.docs} onChange={(v) => set('docs', v)} map={TechDocsStatus} /></Field>
           </div>
           <Field label="Submitted By" required hint={access?.submitRole != null ? 'From your Tender role' : undefined}>

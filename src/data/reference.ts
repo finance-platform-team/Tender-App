@@ -1,13 +1,13 @@
 // Department Equipment Reference: FR-07 (#81271). Governed master data, shared across every project.
 import { Tnd_deptequiprefsService } from '../generated'
-import { bind, unwrap } from './repo'
+import { bind, getAllRows, unwrap } from './repo'
 import { toReference, type Reference } from './workspace'
 
 type Row = Record<string, unknown>
 const asRec = <T,>(rec: Row) => rec as unknown as T
 
 export async function listAllReferences(): Promise<Reference[]> {
-  const rows = unwrap(await Tnd_deptequiprefsService.getAll({ filter: 'statecode eq 0', orderBy: ['tnd_name asc'] }), 'Load department equipment reference')
+  const rows = unwrap(await getAllRows(Tnd_deptequiprefsService, { filter: 'statecode eq 0', orderBy: ['tnd_name asc'] }), 'Load department equipment reference')
   return rows.map((x) => toReference(x as unknown as Row))
 }
 

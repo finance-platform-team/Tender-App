@@ -11,7 +11,7 @@ import { copyDepartment } from '../../data/writes'
 import type { PageId } from '../../screens'
 import { EmptyState, StatusPill } from '../../components/ui'
 import { useConfirm, useToast } from '../../components/hooks'
-import { compareFloors } from '../../data/floors'
+import { compareFloors, floorKey } from '../../data/floors'
 import { DepartmentDrawer, ManualLineDrawer, RoomDrawer, SpecsDrawer, StandardDrawer } from './drawers'
 
 type Sel = { kind: 'dept'; id: string } | { kind: 'room'; id: string }
@@ -36,6 +36,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [showInactive, setShowInactive] = useState(false)
   const [busyId, setBusyId] = useState<string>()
   const projectId = project?.id
+  const activeRoomCount = tree.rooms.length
   const activeDeptKey = tree.departments.map((d) => d.id).join(',')
   useEffect(() => {
     if (!projectId || treeLoading) return
@@ -44,7 +45,8 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
       .then((r) => { if (alive) setInactive({ projectId, ...r }) })
       .catch(() => undefined)
     return () => { alive = false }
-  }, [projectId, activeDeptKey, treeLoading])
+    // The room count too: a room deactivated just now must be there to restore.
+  }, [projectId, activeDeptKey, activeRoomCount, treeLoading])
   const inactiveNow = inactive?.projectId === projectId ? inactive : undefined
   const inactiveCount = (inactiveNow?.departments.length ?? 0) + (inactiveNow?.rooms.length ?? 0)
 
@@ -200,6 +202,13 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   }
 
   const onRestoreItem = async (kind: 'dept' | 'room', id: string, name: string) => {
+    // Its place may have been taken while it was inactive.
+    const key = (s: string) => s.trim().toLowerCase()
+    const r = kind === 'room' ? inactiveNow?.rooms.find((x) => x.id === id) : undefined
+    const d = kind === 'dept' ? inactiveNow?.departments.find((x) => x.id === id) : undefined
+    const taken = r ? tree.rooms.some((x) => x.projectDepartmentId === r.projectDepartmentId && key(x.roomMark) === key(r.roomMark))
+      : !!d && tree.departments.some((x) => x.departmentId === d.departmentId && floorKey(x.floor) === floorKey(d.floor) && key(x.label) === key(d.label))
+    if (taken) { toast(`${name} already exists. Rename or deactivate the active one first.`); return }
     setBusyId(id)
     try {
       await (kind === 'dept' ? setDepartmentActive(id, true) : setRoomActive(id, true))
@@ -458,6 +467,9 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   )
 }
 
+/** Far above any real quantity: stops a slipped key from filling the plan with billions. */
+const MAX_QTY = 100000
+
 /** One planned line. Required Qty edits update the plan immediately and save shortly after. */
 function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {
   line: EquipmentLine; onSpecs: () => void; onError: (msg: string) => void
@@ -482,7 +494,7 @@ function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {
   const change = (v: string) => {
     setDraft(v)
     const n = Number(v)
-    if (v.trim() === '' || !Number.isInteger(n) || n < 0) return
+    if (v.trim() === '' || !Number.isInteger(n) || n < 0 || n > MAX_QTY) return
     // AC-05: live recalculation, no save step.
     setTree((t) => ({ ...t, lines: t.lines.map((l) => (l.id === line.id ? { ...l, requiredQty: n } : l)) }))
     pending.current = n
@@ -492,7 +504,7 @@ function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {
 
   // While not editing, show the stored value (it can change from a bed-count recalculation).
   const shown = editing ? draft : String(line.requiredQty)
-  const invalid = shown.trim() === '' || !Number.isInteger(Number(shown)) || Number(shown) < 0
+  const invalid = shown.trim() === '' || !Number.isInteger(Number(shown)) || Number(shown) < 0 || Number(shown) > MAX_QTY
 
   return (
     <tr className={picked ? 'picked' : undefined}>
@@ -512,7 +524,7 @@ function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {
       <td className="r">{line.refId ? line.standardizedQty : '—'}</td>
       <td className="r">
         <input
-          className={`input qty-input${invalid ? ' invalid' : ''}`} type="number" min={0} step={1} value={shown}
+          className={`input qty-input${invalid ? ' invalid' : ''}`} type="number" min={0} max={MAX_QTY} step={1} value={shown} title={invalid ? `Whole number from 0 to ${MAX_QTY.toLocaleString('en-US')}; not saved` : undefined}
           onFocus={() => { setDraft(String(line.requiredQty)); setEditing(true) }}
           onChange={(e) => change(e.target.value)} onBlur={() => { setEditing(false); void flush() }}
           aria-label={`Required Qty for ${line.name}`}

@@ -7,6 +7,7 @@ import { listPrices, type PriceRecord } from '../data/prices'
 import { listAllReferences } from '../data/reference'
 import { listMeps, type Mep } from '../data/workspace'
 import { buildBudget } from '../data/budget'
+import { listRates, type FxRate } from '../data/fxRates'
 import { REPORT_TYPES, buildReport, reportFileName, reportSheet, type ReportType } from '../data/reports'
 import { buildXlsx, downloadBlob } from '../lib/xlsx'
 import type { PageId } from '../screens'
@@ -26,19 +27,20 @@ export function Reports({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const [type, setType] = useState<ReportType>('boq')
   const [previewed, setPreviewed] = useState<ReportType>()
   const [prices, setPrices] = useState<PriceRecord[]>()
+  const [rates, setRates] = useState<FxRate[]>([])
   const [refCodes, setRefCodes] = useState<Map<string, string>>(new Map())
   const [meps, setMeps] = useState<Map<string, Mep>>(new Map())
   const [loadErr, setLoadErr] = useState<string>()
 
   useEffect(() => {
     let alive = true
-    Promise.all([listPrices(), listAllReferences(), listMeps()])
-      .then(([p, r, m]) => { if (alive) { setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)); setRefCodes(new Map(r.map((x) => [x.id, x.refCode]))); setMeps(m) } })
+    Promise.all([listPrices(), listAllReferences(), listMeps(), listRates()])
+      .then(([p, r, m, x]) => { if (alive) { setRates(x); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)); setRefCodes(new Map(r.map((x) => [x.id, x.refCode]))); setMeps(m) } })
       .catch((e) => { if (alive) setLoadErr((e as Error).message) })
     return () => { alive = false }
   }, [])
 
-  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, refCodes) : undefined), [project, tree, prices, refCodes])
+  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, refCodes, rates) : undefined), [project, tree, prices, refCodes, rates])
   // Recomputed from the live tree on every change, so a Workspace edit shows without reload (AC-01).
   const report = useMemo(
     () => (project && previewed ? buildReport(previewed, { project, tree, budget, meps, refCodes }) : undefined),

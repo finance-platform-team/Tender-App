@@ -61,6 +61,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "tnd_fxrates": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "tnd_fxrateid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "tnd_meps": {
     "tableId": "",
     "version": "",

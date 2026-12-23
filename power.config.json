@@ -88,6 +88,10 @@
         "equipmentspecificationitems": {
           "entitySetName": "tnd_equipmentspecitems",
           "logicalName": "tnd_equipmentspecitem"
+        },
+        "fxrates": {
+          "entitySetName": "tnd_fxrates",
+          "logicalName": "tnd_fxrate"
         }
       },
       "environmentVariableName": ""

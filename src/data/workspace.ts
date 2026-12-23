@@ -4,7 +4,7 @@ import {
   Tnd_deptequiprefsService, Tnd_mepsService, Tnd_projectdepartmentsService, Tnd_roomequipmentlinesService, Tnd_roomsService,
 } from '../generated'
 import { BASIS, toChoice } from './choices'
-import { bind, unwrap } from './repo'
+import { bind, getAllRows, unwrap } from './repo'
 import type { EquipmentLine, ProjectDepartment, Room } from './types'
 
 type Row = Record<string, unknown>
@@ -74,7 +74,7 @@ export async function getLineSpecId(line: { specId?: string; refId?: string }): 
 
 /** Governed standard for one master department (shared across projects, SRS §6.1 correction). */
 export async function listReferences(departmentMasterId: string): Promise<Reference[]> {
-  const rows = unwrap(await Tnd_deptequiprefsService.getAll({
+  const rows = unwrap(await getAllRows(Tnd_deptequiprefsService, {
     filter: `_tnd_department_value eq ${departmentMasterId} and statecode eq 0`, orderBy: ['tnd_name asc'],
   }), 'Load department equipment reference')
   return rows.map((x) => toReference(x as unknown as Row))
@@ -122,7 +122,7 @@ const mepFilter = (t: MepSource) => 'specId' in t ? `_tnd_equipmentspec_value eq
 
 /** The active MEP record for an equipment or a manual line, with its id, for editing. */
 export async function getMepRecord(target: MepSource): Promise<{ id: string; mep: Mep } | undefined> {
-  const rows = unwrap(await Tnd_mepsService.getAll({ filter: mepFilter(target), top: 1 }), 'Load MEP requirements')
+  const rows = unwrap(await getAllRows(Tnd_mepsService, { filter: mepFilter(target), top: 1 }), 'Load MEP requirements')
   const r = rows[0] as unknown as Row | undefined
   return r ? { id: String(r.tnd_mepid), mep: toMep(r) } : undefined
 }
@@ -166,7 +166,7 @@ export async function getMep(line: Pick<EquipmentLine, 'id' | 'refId' | 'specId'
 /** All active MEP records, by the line, reference equipment, specification or asset they apply to; read with mepForLine(). */
 export async function listMeps(): Promise<Map<string, Mep>> {
   const [meps, refs] = await Promise.all([
-    Tnd_mepsService.getAll({ filter: 'statecode eq 0' }), Tnd_deptequiprefsService.getAll(),
+    getAllRows(Tnd_mepsService, { filter: 'statecode eq 0' }), getAllRows(Tnd_deptequiprefsService),
   ])
   const rows = unwrap(meps, 'Load MEP requirements')
   const m = new Map<string, Mep>()
@@ -219,7 +219,7 @@ export async function setRoomActive(id: string, active: boolean): Promise<void> 
 
 /** Inactive departments of the project, and inactive rooms that sit in its active departments. */
 export async function listInactive(projectId: string, activeDeptIds: string[]): Promise<{ departments: ProjectDepartment[]; rooms: Room[] }> {
-  const deptRows = unwrap(await Tnd_projectdepartmentsService.getAll({ filter: `_tnd_project_value eq ${projectId} and statecode eq 1`, orderBy: ['tnd_name asc'] }), 'Load inactive departments')
+  const deptRows = unwrap(await getAllRows(Tnd_projectdepartmentsService, { filter: `_tnd_project_value eq ${projectId} and statecode eq 1`, orderBy: ['tnd_name asc'] }), 'Load inactive departments')
   const departments = deptRows.map((x) => {
     const r = x as unknown as Row
     return {
@@ -230,7 +230,7 @@ export async function listInactive(projectId: string, activeDeptIds: string[]): 
   const rooms: Room[] = []
   if (activeDeptIds.length) {
     const filter = `(${activeDeptIds.map((id) => `_tnd_projectdepartment_value eq ${id}`).join(' or ')}) and statecode eq 1`
-    const roomRows = unwrap(await Tnd_roomsService.getAll({ filter, orderBy: ['tnd_roommark asc'] }), 'Load inactive rooms')
+    const roomRows = unwrap(await getAllRows(Tnd_roomsService, { filter, orderBy: ['tnd_roommark asc'] }), 'Load inactive rooms')
     for (const x of roomRows) {
       const r = x as unknown as Row
       rooms.push({

@@ -1,6 +1,6 @@
 // FR-09 (#84139): validate an approved price list CSV, then import only the rows that pass.
-import { Currency, PRICE_STATUS, SOURCE } from './choices'
-import { createPrice, type PriceInput, type PriceRecord } from './prices'
+import { Currency, PRICE_STATUS, SOURCE, today } from './choices'
+import { FUTURE_PRICE_MSG, createPrice, type PriceInput, type PriceRecord } from './prices'
 import type { Reference } from './workspace'
 
 export const IMPORT_COLUMNS = [
@@ -89,6 +89,7 @@ export function validateRows(
       if (!get('Unit Price') || !Number.isFinite(unitPrice) || unitPrice <= 0) errors.push('Unit Price must be a number greater than 0')
 
       if (!validDate(priceDate)) errors.push('Date must be in YYYY-MM-DD format') // AC-03
+      else if (priceDate > today()) errors.push(FUTURE_PRICE_MSG)
 
       if (get('Approval Status').toLowerCase() !== 'approved') errors.push('Only Approved prices can be imported') // AC-05
 

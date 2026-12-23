@@ -3,7 +3,7 @@
 import {
   Tnd_boqprojectsService, Tnd_projectdepartmentsService, Tnd_roomequipmentlinesService, Tnd_roomsService, Tnd_sourcefilesService,
 } from '../generated'
-import { APPROVAL } from './choices'
+import { APPROVAL, today } from './choices'
 import { bind, loadProjectTree, unwrap } from './repo'
 import type { BusinessUnitRef, EquipmentLine, Project, ProjectDepartment, Room, SourceFile } from './types'
 import { listMeps, saveMep, type Mep } from './workspace'
@@ -20,11 +20,6 @@ const ES = {
   references: 'tnd_deptequiprefs',
   assets: 'cr603_assetses',
 } as const
-
-export const today = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 export type CreationMode = 'blank' | 'baseline' | 'later'
 
@@ -186,6 +181,8 @@ export interface ProjectSetupInput {
   businessUnit?: BusinessUnitRef
   designRevision: string
   approvalStatus?: number
+  /** Only for a project saved without one; a set currency is not changed here. */
+  budgetCurrency?: number
 }
 
 /**
@@ -203,6 +200,7 @@ export async function saveProjectSetup(id: string, s: ProjectSetupInput, current
     tnd_designrevision: s.designRevision.trim(),
     tnd_approvalstatus: s.approvalStatus ?? null,
   }
+  if (s.budgetCurrency != null) rec.tnd_budgetcurrency = s.budgetCurrency
   if (s.businessUnit) {
     rec.tnd_hospital = s.businessUnit.name
     rec['tnd_BusinessUnit@odata.bind'] = bind('businessunits', s.businessUnit.id)

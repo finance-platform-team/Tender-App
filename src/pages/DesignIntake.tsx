@@ -5,8 +5,8 @@ import {
   ArrowLeftRight, ArrowRight, Check, CircleCheck, CircleDashed, FolderOpen, RefreshCw, Search, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload, X,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Currency, ProjectType, approvalLabel, isDone, label } from '../data/choices'
-import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
+import { APPROVAL, ApprovalStatus, Currency, ProjectType, approvalLabel, isDone, label, today } from '../data/choices'
+import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, type CreationMode } from '../data/writes'
 import { listBusinessUnits } from '../data/repo'
 import type { BusinessUnitRef, Project, SourceFile } from '../data/types'
 import { fetchStoredFile, previewKind, saveStoredFile, type StoredFile } from '../data/files'
@@ -124,6 +124,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     if (!name || !unit) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
     // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
     if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
+    if (!f.currency) { setErr('Select the Budget Currency: prices are converted and totalled in it'); return }
     if (f.mode === 'baseline' && !f.baselineId) { setErr('Select the Source Baseline project to copy'); return }
 
     setBusy('Creating project…')
@@ -186,7 +187,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
           <Field label="Project Type">
             <Select value={f.projectType} onChange={(v) => set('projectType', v)} map={ProjectType} />
           </Field>
-          <Field label="Budget Currency">
+          <Field label="Budget Currency" required>
             <Select value={f.currency} onChange={(v) => set('currency', v)} map={Currency} />
           </Field>
         </div>
@@ -217,6 +218,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
   const { setProjects } = useProjects()
   const init = () => ({
     revision: project.designRevision, approval: String(isDone(project.approvalStatus) ? APPROVAL.Done : APPROVAL.Pending),
+    currency: '',
   })
   const [f, setF] = useState(init)
   const [unit, setUnit] = useState<BusinessUnitRef>() // picked now, not saved yet
@@ -228,16 +230,18 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (!unit && !project.hospital) { setErr('Select the Hospital to continue'); return }
+    if (project.budgetCurrency == null && !f.currency) { setErr('Select the Budget Currency to continue'); return }
     setBusy(true)
     try {
       const input = {
         businessUnit: unit, designRevision: f.revision,
         approvalStatus: f.approval ? Number(f.approval) : undefined,
+        budgetCurrency: project.budgetCurrency == null ? Number(f.currency) : undefined,
       }
       const { priceLockDate } = await saveProjectSetup(project.id, input, project)
       setProjects((list) => list.map((p) => (p.id === project.id ? {
         ...p, ...(unit && { hospital: unit.name, businessUnitId: unit.id, country: unit.region }), designRevision: input.designRevision.trim(),
-        approvalStatus: input.approvalStatus, priceLockDate,
+        approvalStatus: input.approvalStatus, priceLockDate, budgetCurrency: input.budgetCurrency ?? p.budgetCurrency,
       } : p)))
       setSaved(true)
       toast(priceLockDate && !project.priceLockDate ? 'Project setup saved · Budget prices are now frozen'
@@ -284,6 +288,11 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
             </select>
           </Field>
         </div>
+        {project.budgetCurrency == null && (
+          <Field label="Budget Currency" required hint="This project has none yet, so its Budget can't be totalled.">
+            <Select value={f.currency} onChange={(v) => set('currency', v)} map={Currency} />
+          </Field>
+        )}
         {err && <div className="form-error" role="alert">{err}</div>}
         <div className="form-actions">
           <button className="btn btn-primary" type="submit" disabled={busy || saved}><Save /> {busy ? 'Saving…' : 'Save Project Setup'}</button>

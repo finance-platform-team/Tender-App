@@ -8,6 +8,7 @@ import { useProjects } from '../data/projectStore'
 import { activeLock, approvalLabel, isDone, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
+import { listRates, type FxRate } from '../data/fxRates'
 import { listAllOffers, type Offer } from '../data/offers'
 import { deptTitle } from '../data/types'
 import type { PageId } from '../screens'
@@ -19,13 +20,15 @@ interface Props { onNavigate: (p: PageId) => void }
 const compact = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : Math.round(n).toLocaleString('en-US')
 
 export function Dashboard({ onNavigate }: Props) {
-  const { project, projects, projectsLoading, tree, treeLoading, error, reloadTree } = useProjects()
+  const { project, projects, projectsLoading, tree, treeLoading, reloadTree } = useProjects()
   const [prices, setPrices] = useState<PriceRecord[]>()
+  const [rates, setRates] = useState<FxRate[]>([])
   const [offers, setOffers] = useState<Offer[]>()
+  const [loadErr, setLoadErr] = useState<string>()
   useEffect(() => {
     let alive = true
-    listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch(() => { if (alive) setPrices([]) })
-    listAllOffers().then((o) => { if (alive) setOffers(o) }).catch(() => { if (alive) setOffers([]) })
+    Promise.all([listPrices(), listRates()]).then(([p, r]) => { if (alive) { setRates(r); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) } }).catch((e: Error) => { if (alive) setLoadErr(e.message) })
+    listAllOffers().then((o) => { if (alive) setOffers(o) }).catch((e: Error) => { if (alive) setLoadErr(e.message) })
     return () => { alive = false }
   }, [])
 
@@ -53,7 +56,7 @@ export function Dashboard({ onNavigate }: Props) {
   const active = tree.lines.filter((l) => !l.isRemoved)
   const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
   const linked = active.filter((l) => l.refId).length
-  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])
+  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map(), rates) : undefined), [project, tree, prices, rates])
   const spend = useMemo(() => {
     const m = new Map<string, number>()
     for (const b of budget?.lines ?? []) m.set(b.department, (m.get(b.department) ?? 0) + (b.requiredTotal ?? 0))
@@ -64,7 +67,6 @@ export function Dashboard({ onNavigate }: Props) {
     return (
       <div className="page">
         <div className="page-head"><div><h1 className="page-title">Dashboard</h1><p className="page-sub">Project command center: budget, planning, pricing and offers.</p></div></div>
-        {error && <div className="form-error" role="alert">Couldn't load data from Dataverse. {error}</div>}
         <section className="table-card">
           <EmptyState
             icon={<Hospital />}
@@ -97,7 +99,7 @@ export function Dashboard({ onNavigate }: Props) {
 
   return (
     <div className="page dash">
-      {error && <div className="form-error" role="alert">Couldn't load data from Dataverse. {error}</div>}
+      {loadErr && <div className="form-error" role="alert">Couldn't load data from Dataverse. {loadErr}</div>}
 
       <div className="dash-grid">
         {/* KPI cards */}

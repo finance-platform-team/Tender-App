@@ -36,6 +36,12 @@ export const approvalLabel = (v?: number | null) => (isDone(v) ? 'Done' : 'Pendi
 export const activeLock = (p: { approvalStatus?: number; priceLockDate?: string }) => (isDone(p.approvalStatus) ? p.priceLockDate : undefined)
 export const BASIS = { Fixed: 932100000, PerBed: 932100001, PerRoom: 932100002 } as const
 
+/** Today in the user's own time zone (YYYY-MM-DD); toISOString would still say yesterday after midnight. */
+export const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export function label(map: ChoiceMap, value: number | undefined | null): string {
   return value == null ? '' : map[value] ?? String(value)
 }

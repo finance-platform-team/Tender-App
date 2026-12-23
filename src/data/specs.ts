@@ -1,6 +1,6 @@
 // Equipment Specs: the technical specification library, shared across every project.
 import { Tnd_equipmentspecitemsService, Tnd_equipmentspecsService } from '../generated'
-import { bind, unwrap } from './repo'
+import { bind, getAllRows, unwrap } from './repo'
 import type { Sheet } from '../lib/xlsx'
 
 type Row = Record<string, unknown>
@@ -44,7 +44,7 @@ export interface SpecItem {
 export const NO_PACKAGE = 'Not in a BOQ package'
 
 export async function listSpecs(): Promise<EquipmentSpec[]> {
-  const rows = unwrap(await Tnd_equipmentspecsService.getAll({
+  const rows = unwrap(await getAllRows(Tnd_equipmentspecsService, {
     select: ['tnd_equipmentspecid', 'tnd_name', 'tnd_package', 'tnd_devicename', 'tnd_primaryuse', 'tnd_overview', 'tnd_boqnames', 'tnd_itemcount', 'tnd_mandatorycount', 'tnd_nospecneeded'],
     filter: 'statecode eq 0', orderBy: ['tnd_name asc'],
   }), 'Load equipment specifications')
@@ -125,7 +125,7 @@ export function nextRef(items: SpecItem[], section: string): string {
 }
 
 export async function listSpecItems(specId: string): Promise<SpecItem[]> {
-  const rows = unwrap(await Tnd_equipmentspecitemsService.getAll({
+  const rows = unwrap(await getAllRows(Tnd_equipmentspecitemsService, {
     filter: `_tnd_spec_value eq ${specId} and statecode eq 0`, orderBy: ['tnd_sortorder asc'],
   }), 'Load specification')
   return rows.map((x) => {

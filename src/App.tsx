@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { getContext } from '@microsoft/power-apps/app'
 import { CommandPalette, Sidebar, Topbar, type UserInfo } from './components/shell'
 import { ProjectProvider } from './data/ProjectContext'
+import { useProjects } from './data/projectStore'
 import { Dashboard } from './pages/Dashboard'
 import { DesignIntake } from './pages/DesignIntake'
 import { ProjectWorkspace } from './pages/workspace/ProjectWorkspace'
@@ -22,6 +23,12 @@ const PAGE_KEY = 'tender-boq.page'
 function readPage(): PageId {
   const saved = localStorage.getItem(PAGE_KEY)
   return SCREENS.some((s) => s.id === saved) ? (saved as PageId) : 'dashboard'
+}
+
+/** Projects or the project's plan failed to load: said on every screen, or it would look like there is no data. */
+function LoadError() {
+  const { error } = useProjects()
+  return error ? <div className="form-error load-error" role="alert">Couldn't load data from Dataverse. {error}</div> : null
 }
 
 export default function App() {
@@ -71,6 +78,7 @@ export default function App() {
         <div className="shell-main">
           <Topbar page={page} onMenu={() => setMobileNav(true)} onSearch={() => setPalette(true)} user={user} />
           <main>
+            <LoadError />
             {page === 'dashboard' ? <Dashboard onNavigate={navigate} />
               : page === 'intake' ? <DesignIntake onNavigate={navigate} />
               : page === 'workspace' ? <ProjectWorkspace onNavigate={navigate} />

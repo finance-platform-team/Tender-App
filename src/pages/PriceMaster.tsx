@@ -1,7 +1,7 @@
 // Price Master: FR-08 (#84138) Update Reference Equipment Price, FR-09 (#84139) Bulk Import Approved Price List.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Boxes, Check, Clock, Download, FileUp, History, Hourglass, MessageSquare, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload, X,
+  Boxes, Check, Clock, Coins, Download, FileUp, History, Hourglass, MessageSquare, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload, X,
 } from 'lucide-react'
 import { listDepartmentMasters } from '../data/repo'
 import { useProjects } from '../data/projectStore'
@@ -9,19 +9,21 @@ import { listAllReferences } from '../data/reference'
 import type { Reference } from '../data/workspace'
 import { deptTitle } from '../data/types'
 import {
-  Currency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label,
+  Currency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label, today,
 } from '../data/choices'
 import {
-  MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, priceForLine, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
+  FUTURE_PRICE_MSG, MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, priceForLine, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
   type OfferRef, type PriceRecord,
 } from '../data/prices'
+import { loadAccess } from '../data/offers'
+import { listRates, type FxRate } from '../data/fxRates'
 import { TEMPLATE_CSV, importValidRows, parseCsv, validateRows, type ImportRow } from '../data/priceImport'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
+import { FxRatesDrawer } from '../components/FxRatesDrawer'
 import { ChoiceSelect, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
 const errText = (e: unknown) => (e as Error).message
-const today = () => new Date().toISOString().slice(0, 10)
 const DAY = 24 * 60 * 60 * 1000
 /** "Current" = an approved price dated within the past 3 months. */
 const FRESH_DAYS = 90
@@ -95,15 +97,26 @@ export function PriceMaster() {
   const [q, setQ] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [scope, setScope] = useState<Scope>('all')
-  const [panel, setPanel] = useState<'add' | 'import'>()
+  const [panel, setPanel] = useState<'add' | 'import' | 'rates'>()
   const [panelKey, setPanelKey] = useState(0)
   const [fixedRef, setFixedRef] = useState<string>()
   const [historyRef, setHistoryRef] = useState<string>()
   const [approving, setApproving] = useState<string>()
+  // Only Biomedical approves or rejects a price (SRS 4: role enforced at the action).
+  const [canReview, setCanReview] = useState(false)
+  const [canSetRates, setCanSetRates] = useState(false)
+  const [rates, setRates] = useState<FxRate[]>()
   const { toast, node: toastNode } = useToast()
 
   useEffect(() => {
     let alive = true
+    loadAccess().then((a) => { if (alive) { setCanReview(a.canEvaluate); setCanSetRates(a.canSubmit) } }).catch(() => { /* stays read only */ })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    listRates().then((r) => { if (alive) setRates(r) }).catch((e) => { if (alive) setLoadErr(errText(e)) })
     Promise.all([listAllReferences(), listDepartmentMasters(), listPrices(), listOffers()])
       .then(([r, d, p, o]) => { if (alive) { setRefs(r); setDepts(new Map(d.map((x) => [x.id, x.name]))); setPrices(p); setOffers(o) } })
       .catch((e) => { if (alive) setLoadErr(errText(e)) })
@@ -163,6 +176,7 @@ export function PriceMaster() {
           <p className="page-sub">One row per reference equipment, plus the selected project's manual lines. Budget uses each one's latest approved Landed Unit Cost; every price stays in its history.</p>
         </div>
         <div className="page-actions">
+          <button className="btn" onClick={() => setPanel('rates')} disabled={!rates}><Coins /> Exchange Rates</button>
           <button className="btn" onClick={() => open('import')} disabled={!refs}><FileUp /> Bulk Import</button>
           <button className="btn btn-primary" onClick={() => open('add')} disabled={!refs}><Plus /> Add Price Record</button>
         </div>
@@ -284,7 +298,9 @@ export function PriceMaster() {
         onClose={() => setPanel(undefined)}
         onImported={(list) => setPrices((l) => [...list, ...(l ?? [])])}
       />
-      <HistoryDrawer key={historyRef ?? 'none'} row={history} approving={approving} onReview={onReview} onClose={() => setHistoryRef(undefined)}
+      <FxRatesDrawer open={panel === 'rates'} rates={rates ?? []} canEdit={canSetRates} onClose={() => setPanel(undefined)}
+        onChange={(update) => setRates((l) => update(l ?? []))} />
+      <HistoryDrawer key={historyRef ?? 'none'} row={history} canReview={canReview} approving={approving} onReview={onReview} onClose={() => setHistoryRef(undefined)}
         onUpdate={() => { const id = historyRef; setHistoryRef(undefined); open('add', id) }} />
       {toastNode}
     </div>
@@ -309,8 +325,8 @@ function PmKpi({ icon, tone, label: title, value, sub, active, onClick }: {
 
 const STATUS_TONE: Record<number, Tone> = { [PRICE_STATUS.Approved]: 'ok', [PRICE_STATUS.Pending]: 'warn', [PRICE_STATUS.Rejected]: 'bad' }
 
-function HistoryDrawer({ row, approving, onReview, onClose, onUpdate }: {
-  row?: EquipmentRow; approving?: string
+function HistoryDrawer({ row, canReview, approving, onReview, onClose, onUpdate }: {
+  row?: EquipmentRow; canReview: boolean; approving?: string
   onReview: (p: PriceRecord, decision: 'approve' | 'reject', comment: string) => Promise<void>
   onClose: () => void; onUpdate: () => void
 }) {
@@ -360,7 +376,8 @@ function HistoryDrawer({ row, approving, onReview, onClose, onUpdate }: {
                     {(approved || rejected) && p.modifiedBy && ` · by ${p.modifiedBy}`}
                   </div>
                   {p.reviewComment && <div className="pm-comment"><MessageSquare size={12} /> {p.reviewComment}</div>}
-                  {pending && (
+                  {pending && !canReview && <div className="cell-sub">Waiting for a Biomedical Engineer to approve or reject it.</div>}
+                  {pending && canReview && (
                     <div className="pm-review">
                       <textarea className="input" rows={2} maxLength={2000} placeholder="Comment (required to reject)" value={comments[p.id] ?? ''} disabled={busy}
                         onChange={(e) => { const v = e.target.value; setComments((c) => ({ ...c, [p.id]: v })); setErrors((x) => ({ ...x, [p.id]: '' })) }}
@@ -393,7 +410,7 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
   const preset = fixedKey ? subjects.find((s) => s.key === fixedKey) : undefined
   const [f, setF] = useState({
     ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100001), price: '', date: today(),
-    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', fx: '', egp: '', rate: '',
+    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', egp: '', rate: '',
   })
   const [file, setFile] = useState<File>()
   const [err, setErr] = useState<string>()
@@ -443,9 +460,9 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
     const price = Number(f.price)
     if (f.price.trim() === '' || !(price > 0)) { setErr('Enter a Unit Price greater than 0'); return }
     if (!f.date) { setErr('Enter the Price Date'); return }
+    if (f.date > today()) { setErr(FUTURE_PRICE_MSG); return }
     if ([f.shipping, f.customs, f.installation, f.vat].some((v) => !(n(v) >= 0))) { setErr('Cost components must be 0 or more'); return }
     if (file && file.size > MAX_ATTACHMENT_BYTES) { setErr('Attachment exceeds the 10 MB limit'); return }
-    if (f.fx.trim() !== '' && !(Number(f.fx) > 0)) { setErr('FX Rate must be greater than 0'); return }
     setBusy(true)
     try {
       const saved = await createPrice({
@@ -453,7 +470,6 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
         refCode: ref.kind === 'ref' ? ref.code : ref.name, sourceType, relatedOfferId: offerSource ? offer?.id : undefined, currency: Number(f.currency),
         unitPrice: price, priceDate: f.date, sourceReference: f.sourceRef, supplier: f.supplier || offer?.supplier || '', brand: f.brand, model: f.model,
         shipping: n(f.shipping), customs: n(f.customs), installation: n(f.installation), vat: n(f.vat), status: willBe,
-        fxRate: f.fx.trim() ? Number(f.fx) : undefined,
       }, file)
       onSaved(saved)
     } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
@@ -502,7 +518,7 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
             </select>
           </Field>
           <Field label="Unit Price" required><input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
-          <Field label="Price Date" required><input className="input" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+          <Field label="Price Date" required><input className="input" type="date" max={today()} value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
         </div>
         {f.currency !== '932100000' && (
           <div className="form-row">
@@ -530,9 +546,6 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
           </div>
           <div className="cost-total">Landed Unit Cost <b>{money(landed, Number(f.currency))}</b></div>
         </div>
-        <Field label="FX Rate to Budget Currency" hint={`Only when the project's budget currency is not ${Currency[Number(f.currency)]}: 1 ${Currency[Number(f.currency)]} = ? in that currency. Budget uses it when currencies differ.`}>
-          <input className="input" type="number" min={0} step="any" value={f.fx} onChange={(e) => set('fx', e.target.value)} placeholder="e.g. 48.5" />
-        </Field>
         <Field label="Attachment" hint="PDF, image, Excel, Word or email. Max 10 MB.">
           <input ref={fileInput} className="input" type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv,.doc,.docx,.msg,.eml"
             onChange={(e) => pickFile(e.target.files?.[0])} />

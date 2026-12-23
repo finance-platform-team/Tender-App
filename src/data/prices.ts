@@ -1,13 +1,16 @@
 // Price Master: FR-08 (#84138) single price records, FR-09 (#84139) bulk import of approved price lists.
 import { Tnd_offersService, Tnd_pricemastersService } from '../generated'
 import { Currency, OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
-import { bind, unwrap } from './repo'
+import { bind, getAllRows, unwrap } from './repo'
 
 type Row = Record<string, unknown>
 const asRec = <T,>(rec: Row) => rec as unknown as T
 const str = (r: Row, k: string) => (r[k] == null ? '' : String(r[k]))
 const num = (r: Row, k: string) => (r[k] == null || r[k] === '' ? 0 : Number(r[k]))
 const lookup = (r: Row, k: string) => (r[`_${k}_value`] as string | undefined) || undefined
+
+/** The latest Price Date wins in Budget, so a mistyped future date would beat every real price until then. */
+export const FUTURE_PRICE_MSG = "Price Date can't be in the future"
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
@@ -32,8 +35,6 @@ export interface PriceRecord {
   vat: number
   landed: number
   status?: number
-  /** Rate to multiply by to reach a project's budget currency (SRS 6.4); 0 when not recorded. */
-  fxRate: number
   attachmentName: string
   /** When the record became Approved (ISO). Older records have none; their creation time stands in. */
   approvedOn?: string
@@ -65,7 +66,6 @@ function toPrice(r: Row): PriceRecord {
     vat: num(r, 'tnd_vatcost'),
     landed: num(r, 'tnd_landedunitcost'),
     status: toChoice(r.tnd_status),
-    fxRate: num(r, 'tnd_fxratetobudgetcurrency'),
     attachmentName: str(r, 'tnd_attachment_name'),
     approvedOn: str(r, 'tnd_approvedon') || undefined,
     createdOn: str(r, 'createdon') || undefined,
@@ -76,7 +76,7 @@ function toPrice(r: Row): PriceRecord {
 }
 
 export async function listPrices(): Promise<PriceRecord[]> {
-  const rows = unwrap(await Tnd_pricemastersService.getAll({ filter: 'statecode eq 0', orderBy: ['tnd_pricedate desc'] }), 'Load Price Master')
+  const rows = unwrap(await getAllRows(Tnd_pricemastersService, { filter: 'statecode eq 0', orderBy: ['tnd_pricedate desc'] }), 'Load Price Master')
   return rows.map((x) => toPrice(x as unknown as Row))
 }
 
@@ -128,7 +128,7 @@ export function money(amount: number, currency?: number): string {
 export interface OfferRef { id: string; name: string; supplier: string; refId?: string; status?: number }
 
 export async function listOffers(): Promise<OfferRef[]> {
-  const rows = unwrap(await Tnd_offersService.getAll({
+  const rows = unwrap(await getAllRows(Tnd_offersService, {
     select: ['tnd_offerid', 'tnd_name', 'tnd_supplier', '_tnd_deptequipref_value', 'tnd_status'], filter: 'statecode eq 0', orderBy: ['tnd_name asc'],
   }), 'Load offers')
   return rows.map((x) => {
@@ -170,7 +170,6 @@ export interface PriceInput {
   installation: number
   vat: number
   status: number
-  fxRate?: number
 }
 
 function body(i: PriceInput): Row {
@@ -184,7 +183,6 @@ function body(i: PriceInput): Row {
   if (i.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind('tnd_deptequiprefs', i.refId)
   if (i.lineId) rec['tnd_ManualLine@odata.bind'] = bind('tnd_roomequipmentlines', i.lineId)
   if (i.status === PRICE_STATUS.Approved) rec.tnd_approvedon = new Date().toISOString()
-  if (i.fxRate) { rec.tnd_fxratetobudgetcurrency = i.fxRate; rec.tnd_fxratedate = i.priceDate }
   if (i.relatedOfferId) rec['tnd_RelatedOffer@odata.bind'] = bind('tnd_offers', i.relatedOfferId)
   return rec
 }
@@ -206,7 +204,7 @@ export async function createPrice(i: PriceInput, attachment?: File): Promise<Pri
   return {
     id, refId: i.refId ?? '', lineId: i.lineId, sourceType: i.sourceType, relatedOfferId: i.relatedOfferId, currency: i.currency, unitPrice: i.unitPrice,
     priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
-    shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status, fxRate: i.fxRate ?? 0,
+    shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status,
     attachmentName: attachment?.name ?? '',
     approvedOn: rec.tnd_approvedon as string | undefined, createdOn: new Date().toISOString(),
     reviewComment: '', modifiedBy: '',

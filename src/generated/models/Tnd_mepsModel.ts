@@ -26,6 +26,7 @@ export interface Tnd_mepsBase {
   tnd_datapoints?: number;
   tnd_drain?: string;
   "tnd_Equipment@odata.bind"?: string;
+  "tnd_EquipmentSpec@odata.bind"?: string;
   tnd_hotwater?: string;
   tnd_medicalair?: string;
   tnd_mepid: string;
@@ -56,6 +57,7 @@ export interface Tnd_meps extends Tnd_mepsBase {
   statecodename?: string;
   statuscodename?: string;
   tnd_equipmentname?: string;
+  tnd_equipmentspecname?: string;
   tnd_roomequipmentlinename?: string;
   versionnumber?: number;
   createdby?: object;
@@ -74,6 +76,8 @@ export interface Tnd_meps extends Tnd_mepsBase {
   _owninguser_value?: string;
   tnd_equipment?: object;
   _tnd_equipment_value?: string;
+  tnd_equipmentspec?: object;
+  _tnd_equipmentspec_value?: string;
   tnd_roomequipmentline?: object;
   _tnd_roomequipmentline_value?: string;
 }

@@ -52,7 +52,7 @@ export interface EquipmentLine {
   roomId: string
   name: string
   refId?: string // DepartmentEquipmentReference; empty for a manual line
-  equipmentId?: string // Assets
+  equipmentId?: string // Asset master, on earlier lines
   specId?: string // Equipment Specs; set on a manual line picked from that list
   equipmentType?: number
   quantityBasis?: number

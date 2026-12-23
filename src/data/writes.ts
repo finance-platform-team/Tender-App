@@ -152,7 +152,7 @@ async function copyParts(
     tick()
   })
   // Manual lines carry their own MEP record; copy it with the line.
-  const manualMeps = src.lines.some((l) => !l.equipmentId) ? await listMeps() : new Map<string, Mep>()
+  const manualMeps = src.lines.some((l) => !l.refId) ? await listMeps() : new Map<string, Mep>()
   await inBatches(src.lines, 5, async (l) => {
     const roomId = roomMap.get(l.roomId)
     if (!roomId) return
@@ -173,7 +173,7 @@ async function copyParts(
     if (l.quantityBasis != null) rec.tnd_quantitybasis = l.quantityBasis
     if (l.essentiality != null) rec.tnd_essentiality = l.essentiality
     const created = unwrap(await Tnd_roomequipmentlinesService.create(asCreate(Tnd_roomequipmentlinesService, rec)), `Copy line ${l.name}`)
-    const mep = l.equipmentId ? undefined : manualMeps.get(`line:${l.id}`)
+    const mep = l.refId ? undefined : manualMeps.get(`line:${l.id}`)
     if (mep) await saveMep({ lineId: created.tnd_roomequipmentlineid }, l.name, mep)
     out.lines.push({ ...l, id: created.tnd_roomequipmentlineid, roomId })
     tick()

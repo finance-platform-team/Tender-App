@@ -4,8 +4,9 @@ import { Boxes, Building, ListChecks, PencilLine, Plus, Search } from 'lucide-re
 import { listDepartmentMasters } from '../data/repo'
 import { BASIS, Essentiality, QuantityBasis, label } from '../data/choices'
 import {
-  DUPLICATE_MSG, assetName, createReference, listAllReferences, listAssets, updateReference, type Asset, type ReferenceInput,
+  DUPLICATE_MSG, createReference, listAllReferences, updateReference, type ReferenceInput,
 } from '../data/reference'
+import { lacksSpec, listSpecs, type EquipmentSpec } from '../data/specs'
 import { EMPTY_MEP, getMepRecord, mepError, saveMep, type Mep, type Reference } from '../data/workspace'
 import type { DepartmentMaster } from '../data/types'
 import { Drawer, EmptyState, StatusPill } from '../components/ui'
@@ -20,7 +21,7 @@ const errText = (e: unknown) => (e as Error).message
 export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) => void }) {
   const [depts, setDepts] = useState<DepartmentMaster[]>()
   const [refs, setRefs] = useState<Reference[]>()
-  const [assets, setAssets] = useState<Asset[]>()
+  const [specs, setSpecs] = useState<EquipmentSpec[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [deptId, setDeptId] = useState(ALL)
   const [q, setQ] = useState('')
@@ -31,8 +32,8 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
 
   useEffect(() => {
     let alive = true
-    Promise.all([listDepartmentMasters(), listAllReferences(), listAssets()])
-      .then(([d, r, a]) => { if (alive) { setDepts(d); setRefs(r); setAssets(a) } })
+    Promise.all([listDepartmentMasters(), listAllReferences(), listSpecs()])
+      .then(([d, r, s]) => { if (alive) { setDepts(d); setRefs(r); setSpecs(s) } })
       .catch((e) => { if (alive) setLoadErr(errText(e)) })
     return () => { alive = false }
   }, [])
@@ -45,30 +46,34 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
   }, [refs])
 
   const needle = q.trim().toLowerCase()
+  const specById = useMemo(() => new Map((specs ?? []).map((s) => [s.id, s])), [specs])
+  // Not linked to Equipment Specs yet, or linked to equipment that still waits for its requirements.
+  const noSpecFor = (r: Reference) => { const s = r.specId && specById.get(r.specId); return !s || lacksSpec(s) }
   const inDept = (refs ?? []).filter((r) => deptId === ALL || r.departmentId === deptId)
-  const noSpec = inDept.filter((r) => !r.specId).length
+  const noSpec = inDept.filter(noSpecFor).length
   const rows = inDept
-    .filter((r) => !noSpecOnly || !r.specId)
+    .filter((r) => !noSpecOnly || noSpecFor(r))
     .filter((r) => !needle || [r.name, r.refCode, r.brand, r.model, deptName.get(r.departmentId) ?? ''].some((s) => s.toLowerCase().includes(needle)))
     .sort((a, b) => (deptName.get(a.departmentId) ?? '').localeCompare(deptName.get(b.departmentId) ?? '') || a.name.localeCompare(b.name))
 
   const open = (r: Reference | 'new') => { setEditing(r); setDrawerKey((k) => k + 1) }
 
-  const onSave = async (input: ReferenceInput, mep?: Mep) => {
+  const onSave = async (input: ReferenceInput, spec?: EquipmentSpec, mep?: Mep) => {
     const existing = editing && editing !== 'new' ? editing : undefined
     // AC-02: one record per department + equipment.
     const clash = (refs ?? []).find((r) => r.id !== existing?.id && r.departmentId === input.departmentId
-      && (r.equipmentId === input.equipmentId || r.name.trim().toLowerCase() === input.name.trim().toLowerCase()))
+      && ((!!input.specId && r.specId === input.specId) || r.name.trim().toLowerCase() === input.name.trim().toLowerCase()))
     if (clash) throw new Error(DUPLICATE_MSG)
     const saved = existing ? await updateReference(existing.id, input) : await createReference(input)
     setRefs((list) => existing ? (list ?? []).map((r) => (r.id === saved.id ? saved : r)) : [...(list ?? []), saved])
-    if (mep) {
+    if (spec) setSpecs((list) => [...(list ?? []).filter((s) => s.id !== spec.id), spec]) // it may have just been added
+    if (mep && input.specId) {
       // The reference is saved; if MEP fails, say so instead of losing it.
-      try { await saveMep({ equipmentId: input.equipmentId }, input.name, mep) } catch (ex) {
+      try { await saveMep({ specId: input.specId }, input.name, mep) } catch (ex) {
         throw new Error(`${saved.name} saved, but MEP requirements were not: ${errText(ex)}`)
       }
     }
-    if (!existing && saved.specId) setNoSpecOnly(false) // so the new row is not hidden
+    if (!existing) setNoSpecOnly(false) // so the new row is not hidden
     if (!existing && deptId !== ALL && deptId !== saved.departmentId) setDeptId(saved.departmentId)
     setEditing(undefined)
     toast(existing ? `${saved.name} updated` : `${saved.name} added to ${deptName.get(saved.departmentId) ?? 'the reference'}`)
@@ -82,7 +87,7 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
           <p className="page-sub">The governed essential-equipment standard per department. Every project's Workspace calculates Standardized Qty from it.</p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => open('new')} disabled={!depts || !assets}><Plus /> Add Reference Equipment</button>
+          <button className="btn btn-primary" onClick={() => open('new')} disabled={!depts || !specs}><Plus /> Add Reference Equipment</button>
         </div>
       </div>
 
@@ -146,7 +151,7 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
                       <td className="nowrap mono">{r.refCode || '—'}</td>
                       <td>
                         <span className="cell-name">{r.name}</span>
-                        {!r.specId && <> <StatusPill tone="warn">No spec</StatusPill></>}
+                        {noSpecFor(r) && <> <StatusPill tone="warn">No spec</StatusPill></>}
                       </td>
                       {deptId === ALL && <td>{deptName.get(r.departmentId) ?? '—'}</td>}
                       <td>{r.essentiality != null
@@ -166,7 +171,7 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
 
       <ReferenceDrawer
         key={drawerKey} open={!!editing} reference={editing === 'new' ? undefined : editing}
-        defaultDept={deptId === ALL ? '' : deptId} depts={depts ?? []} assets={assets ?? []}
+        defaultDept={deptId === ALL ? '' : deptId} depts={depts ?? []}
         onClose={() => setEditing(undefined)} onSave={onSave} onAddSpec={onAddSpec}
       />
       {toastNode}
@@ -174,13 +179,12 @@ export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) =
   )
 }
 
-function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose, onSave, onAddSpec }: {
-  open: boolean; reference?: Reference; defaultDept: string; depts: DepartmentMaster[]; assets: Asset[]
-  onClose: () => void; onSave: (i: ReferenceInput, mep?: Mep) => Promise<void>; onAddSpec: (name: string) => void
+function ReferenceDrawer({ open, reference, defaultDept, depts, onClose, onSave, onAddSpec }: {
+  open: boolean; reference?: Reference; defaultDept: string; depts: DepartmentMaster[]
+  onClose: () => void; onSave: (i: ReferenceInput, spec?: EquipmentSpec, mep?: Mep) => Promise<void>; onAddSpec: (name: string) => void
 }) {
   const [f, setF] = useState(() => ({
     dept: reference?.departmentId ?? defaultDept,
-    asset: reference?.equipmentId ?? '',
     spec: reference?.specId ?? '',
     ess: reference?.essentiality != null ? String(reference.essentiality) : '932100000',
     basis: reference?.quantityBasis != null ? String(reference.quantityBasis) : String(BASIS.PerBed),
@@ -192,46 +196,49 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (!busy) onClose() }
+  const linkedSpec = reference?.specId, assetId = reference?.equipmentId
+
+  const [spec, setSpec] = useState<EquipmentSpec>()
+  // Equipment added before Equipment Specs became the master list can still be edited before it is linked.
+  const mustPick = !reference || !!reference.specId
 
   // MEP belongs to the equipment, so it is loaded for whichever equipment is selected.
-  const [mep, setMep] = useState<{ assetId: string; loaded: Mep; value: Mep; error?: string }>()
+  const [mep, setMep] = useState<{ specId: string; loaded: Mep; value: Mep; error?: string }>()
   useEffect(() => {
-    if (!f.asset) return
+    if (!f.spec) return
     let alive = true
-    getMepRecord({ equipmentId: f.asset })
-      .then((r) => { if (alive) setMep({ assetId: f.asset, loaded: r?.mep ?? EMPTY_MEP, value: r?.mep ?? EMPTY_MEP }) })
-      .catch((e) => { if (alive) setMep({ assetId: f.asset, loaded: EMPTY_MEP, value: EMPTY_MEP, error: errText(e) }) })
+    const load = async () => {
+      const own = await getMepRecord({ specId: f.spec })
+      // Linking earlier equipment brings the MEP it had, unless the chosen equipment has its own.
+      const earlier = !own && !linkedSpec && assetId ? await getMepRecord({ equipmentId: assetId }) : undefined
+      return { specId: f.spec, loaded: own?.mep ?? EMPTY_MEP, value: (own ?? earlier)?.mep ?? EMPTY_MEP }
+    }
+    load().then((m) => { if (alive) setMep(m) })
+      .catch((e) => { if (alive) setMep({ specId: f.spec, loaded: EMPTY_MEP, value: EMPTY_MEP, error: errText(e) }) })
     return () => { alive = false }
-  }, [f.asset])
-  const mepReady = !!f.asset && mep?.assetId === f.asset && !mep.error
+  }, [f.spec, linkedSpec, assetId])
+  const mepReady = !!f.spec && mep?.specId === f.spec && !mep.error
   const setM = (k: keyof Mep, v: string) => setMep((m) => m && ({
     ...m, value: { ...m.value, [k]: k === 'dataPoints' ? (v.trim() === '' ? undefined : Number(v)) : v },
   }))
   const mepChanged = mepReady && JSON.stringify(mep!.value) !== JSON.stringify(mep!.loaded)
 
-  const pickAsset = (id: string) => {
-    const a = assets.find((x) => x.id === id)
-    // Brand / Model start from the asset master; the planner can change the preferred ones.
-    setF((x) => ({ ...x, asset: id, brand: x.brand || a?.manufacturer || '', model: x.model || a?.model || '' }))
-    setErr(undefined)
-  }
-
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!f.dept) { setErr('Select the department'); return }
-    const asset = assets.find((a) => a.id === f.asset)
-    if (!asset) { setErr('Enter the controlled equipment name'); return } // AC-01
+    if (mustPick && !f.spec) { setErr('Enter the controlled equipment name'); return } // AC-01
     const qty = Number(f.qty)
     if (f.qty.trim() === '' || !(qty > 0)) { setErr('Standard Quantity must be more than 0'); return }
-    const bad = mep && mepError(mep.value)
+    if (f.spec && mep?.specId !== f.spec) { setErr('The MEP requirements are still loading. Try again in a moment'); return }
+    const bad = mepReady && mepError(mep!.value)
     if (bad) { setErr(bad); return }
     setBusy(true)
     try {
       await onSave({
-        departmentId: f.dept, equipmentId: asset.id, specId: f.spec || undefined, name: assetName(asset),
+        departmentId: f.dept, specId: f.spec || undefined, name: spec?.name ?? reference?.name ?? '',
         essentiality: f.ess ? Number(f.ess) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined,
         standardQty: qty, brand: f.brand, model: f.model,
-      }, mepChanged ? mep!.value : undefined)
+      }, spec, mepChanged ? mep!.value : undefined)
     } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
   }
 
@@ -252,15 +259,9 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
             {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </Field>
-        <SpecPicker label="Specification" specId={f.spec} onChange={(s) => set('spec', s?.id ?? '')}
-          hint="Shows the technical specification in every project that uses this equipment. Without one it is marked No spec."
-          onOther={onAddSpec} otherLabel="Not listed? Add to Equipment Specs" />
-        <Field label="Equipment Name" required hint="From the controlled equipment master.">
-          <select className="input" value={f.asset} onChange={(e) => pickAsset(e.target.value)}>
-            <option value="">Select equipment…</option>
-            {assets.map((a) => <option key={a.id} value={a.id}>{assetName(a)}{a.equipmentName ? ` — ${a.code}` : ''}</option>)}
-          </select>
-        </Field>
+        <SpecPicker label="Equipment Name" required={mustPick} specId={f.spec} onChange={(s) => { setSpec(s); set('spec', s?.id ?? '') }}
+          hint={mustPick ? 'From Equipment Specs, the master list.' : `Now “${reference!.name}”. Pick it from Equipment Specs to show its specification in every project.`}
+          canAddItem onOther={onAddSpec} otherLabel="Add with a specification" />
         <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>
@@ -275,8 +276,8 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
             What the room must provide for this equipment. It belongs to the equipment, so it applies in every department that uses it. Leave all empty for none.
           </p>
         </div>
-        {!f.asset ? <div className="readiness-note" style={{ padding: 0 }}>Select the equipment first.</div>
-          : mep?.assetId !== f.asset ? <div className="readiness-note" style={{ padding: 0 }}>Loading MEP requirements…</div>
+        {!f.spec ? <div className="readiness-note" style={{ padding: 0 }}>Select the equipment first.</div>
+          : mep?.specId !== f.spec ? <div className="readiness-note" style={{ padding: 0 }}>Loading MEP requirements…</div>
           : mep.error ? <div className="form-error" role="alert">{mep.error}</div>
           : <MepFields value={mep.value} onChange={setM} />}
 

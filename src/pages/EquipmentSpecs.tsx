@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ClipboardList, Download, Library, Package, PencilLine, Plus, Search } from 'lucide-react'
 import {
-  NO_PACKAGE, listSpecItems, listSpecs, nextRef, saveSpec, saveSpecItem, specSheet,
+  DUPLICATE_SPEC_MSG, NO_PACKAGE, lacksSpec, listSpecItems, listSpecs, sameName, nextRef, saveSpec, saveSpecItem, specSheet,
   type EquipmentSpec, type SpecInput, type SpecItem, type SpecItemInput,
 } from '../data/specs'
 import { buildXlsx, downloadBlob } from '../lib/xlsx'
-import { Drawer, EmptyState } from '../components/ui'
+import { Drawer, EmptyState, StatusPill } from '../components/ui'
 import { SpecAbout, SpecRequirements } from '../components/SpecRequirements'
 import { Field } from '../components/form'
 import { useToast } from '../components/hooks'
@@ -46,8 +46,7 @@ export function EquipmentSpecs({ addName }: { addName?: string }) {
   const view = (s?: EquipmentSpec) => { setShown(s); setOpened((n) => n + 1); setOpen(true) }
 
   const onSaveSpec = async (input: SpecInput) => {
-    const name = input.name.trim().toLowerCase()
-    if (specs?.some((s) => s.id !== shown?.id && s.name.trim().toLowerCase() === name)) throw new Error('A specification with this equipment name already exists')
+    if (specs?.some((s) => s.id !== shown?.id && sameName(s.name, input.name))) throw new Error(DUPLICATE_SPEC_MSG)
     const saved = await saveSpec(shown?.id, input)
     setSpecs((list) => [...(list ?? []).filter((s) => s.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)))
     setShown(saved)
@@ -64,7 +63,7 @@ export function EquipmentSpecs({ addName }: { addName?: string }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Equipment Specs</h1>
-          <p className="page-sub">The technical specification of each equipment, by BOQ package. Shared across every project.</p>
+          <p className="page-sub">The master list of equipment and its technical specifications, by BOQ package. Shared across every project.</p>
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={() => view()} disabled={!specs}><Plus /> Add Specification</button>
@@ -119,7 +118,8 @@ export function EquipmentSpecs({ addName }: { addName?: string }) {
                   {rows.map((s) => (
                     <tr key={s.id} onClick={() => view(s)}>
                       <td>
-                        <div className="cell-name">{s.name}</div>
+                        <span className="cell-name">{s.name}</span>
+                        {s.noSpecNeeded ? <> <StatusPill tone="none">No spec needed</StatusPill></> : lacksSpec(s) && <> <StatusPill tone="warn">No spec</StatusPill></>}
                         {s.deviceName && s.deviceName !== s.name && <div className="cell-sub">{s.deviceName}</div>}
                       </td>
                       {pkg === ALL && <td>{s.packages.join(' · ')}</td>}
@@ -209,6 +209,7 @@ function SpecDrawer({ spec, open, newName, packages, onClose, onSaveSpec, onItem
       <button className="btn btn-primary" onClick={exportSpec} disabled={!items?.length}><Download /> Export to Excel</button>
     </>}>
       {spec && <SpecAbout spec={spec} />}
+      {spec?.noSpecNeeded && <p className="page-sub">This item needs no technical specification.</p>}
       {err && <div className="form-error" role="alert">{err}</div>}
       {!items && !err && <div className="dropdown-empty">Loading specification…</div>}
       {items && (
@@ -221,7 +222,7 @@ function SpecDrawer({ spec, open, newName, packages, onClose, onSaveSpec, onItem
 function SpecForm({ spec, newName = '', packages, onSave }: { spec?: EquipmentSpec; newName?: string; packages: string[]; onSave: (i: SpecInput) => Promise<void> }) {
   const [f, setF] = useState<SpecInput>(() => ({
     name: spec?.name ?? newName, package: (spec?.packages ?? []).filter((p) => p !== NO_PACKAGE).join(' / '), deviceName: spec?.deviceName ?? '',
-    primaryUse: spec?.primaryUse ?? '', overview: spec?.overview ?? '', boqNames: (spec?.boqNames ?? []).join('\n'),
+    primaryUse: spec?.primaryUse ?? '', overview: spec?.overview ?? '', boqNames: (spec?.boqNames ?? []).join('\n'), noSpecNeeded: spec?.noSpecNeeded ?? false,
   }))
   const [err, setErr] = useState<string>()
   const set = (k: keyof SpecInput, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
@@ -243,6 +244,10 @@ function SpecForm({ spec, newName = '', packages, onSave }: { spec?: EquipmentSp
           <datalist id="spec-packages">{packages.map((p) => <option key={p} value={p} />)}</datalist>
         </Field>
       </div>
+      <label className="check-field">
+        <input type="checkbox" checked={f.noSpecNeeded} onChange={(e) => setF((x) => ({ ...x, noSpecNeeded: e.target.checked }))} />
+        <span>No technical specification needed<span className="field-hint" style={{ display: 'block' }}>For simple items such as chairs and cabinets. They are not marked as missing one.</span></span>
+      </label>
       <Field label="Device Name"><input className="input" maxLength={500} value={f.deviceName} onChange={(e) => set('deviceName', e.target.value)} /></Field>
       <Field label="Primary Use"><textarea className="textarea" rows={3} maxLength={2000} value={f.primaryUse} onChange={(e) => set('primaryUse', e.target.value)} /></Field>
       <Field label="Overview"><textarea className="textarea" rows={4} maxLength={2000} value={f.overview} onChange={(e) => set('overview', e.target.value)} /></Field>

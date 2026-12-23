@@ -828,6 +828,9 @@ table.data tr.row-exception td { background: color-mix(in srgb, var(--badbg) 45%
 /* ---------- Equipment Specs ---------- */
 .spec-pick { margin: 8px 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .spec-pick button { display: flex; flex-direction: column; width: 100%; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.spec-pick-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.check-field { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.check-field input { margin-top: 3px; accent-color: var(--primary); }
 .spec-pick button:last-child { border-bottom: 0; }
 .spec-pick button:hover, .spec-pick button:focus-visible { background: var(--hover-bg); }
 .spec-about { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }

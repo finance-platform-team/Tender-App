@@ -21,7 +21,12 @@ export interface EquipmentSpec {
   boqNames: string[]
   itemCount: number
   mandatoryCount: number
+  /** Furniture and other simple items that are bought without a technical specification. */
+  noSpecNeeded: boolean
 }
+
+/** Equipment that still waits for its requirements. */
+export const lacksSpec = (s: EquipmentSpec) => s.itemCount === 0 && !s.noSpecNeeded
 
 export interface SpecItem {
   id: string
@@ -40,7 +45,7 @@ export const NO_PACKAGE = 'Not in a BOQ package'
 
 export async function listSpecs(): Promise<EquipmentSpec[]> {
   const rows = unwrap(await Tnd_equipmentspecsService.getAll({
-    select: ['tnd_equipmentspecid', 'tnd_name', 'tnd_package', 'tnd_devicename', 'tnd_primaryuse', 'tnd_overview', 'tnd_boqnames', 'tnd_itemcount', 'tnd_mandatorycount'],
+    select: ['tnd_equipmentspecid', 'tnd_name', 'tnd_package', 'tnd_devicename', 'tnd_primaryuse', 'tnd_overview', 'tnd_boqnames', 'tnd_itemcount', 'tnd_mandatorycount', 'tnd_nospecneeded'],
     filter: 'statecode eq 0', orderBy: ['tnd_name asc'],
   }), 'Load equipment specifications')
   return rows.map((x) => toSpec(x as unknown as Row))
@@ -56,6 +61,7 @@ function toSpec(r: Row): EquipmentSpec {
     deviceName: str(r, 'tnd_devicename'), primaryUse: str(r, 'tnd_primaryuse'), overview: str(r, 'tnd_overview'),
     boqNames: str(r, 'tnd_boqnames').split('\n').map((s) => s.trim()).filter(Boolean),
     itemCount: Number(r.tnd_itemcount ?? 0), mandatoryCount: Number(r.tnd_mandatorycount ?? 0),
+    noSpecNeeded: r.tnd_nospecneeded === true,
   }
 }
 
@@ -68,13 +74,21 @@ export interface SpecInput {
   overview: string
   /** One BOQ equipment name per line. */
   boqNames: string
+  noSpecNeeded: boolean
 }
+
+export const DUPLICATE_SPEC_MSG = 'Equipment with this name already exists in Equipment Specs'
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Adds a simple item, such as a chair, that needs no technical specification. */
+export const addSimpleItem = (name: string) =>
+  saveSpec(undefined, { name, package: '', deviceName: '', primaryUse: '', overview: '', boqNames: '', noSpecNeeded: true })
 
 /** Creates the specification, or updates it when an id is given. */
 export async function saveSpec(id: string | undefined, i: SpecInput): Promise<EquipmentSpec> {
   const rec: Row = {
     tnd_name: i.name.trim(), tnd_package: orNull(i.package), tnd_devicename: orNull(i.deviceName),
-    tnd_primaryuse: orNull(i.primaryUse), tnd_overview: orNull(i.overview), tnd_boqnames: orNull(i.boqNames),
+    tnd_primaryuse: orNull(i.primaryUse), tnd_overview: orNull(i.overview), tnd_boqnames: orNull(i.boqNames), tnd_nospecneeded: i.noSpecNeeded,
   }
   if (id) unwrap(await Tnd_equipmentspecsService.update(id, asRec(rec)), 'Save specification')
   else id = unwrap(await Tnd_equipmentspecsService.create(asRec({ ...rec, tnd_itemcount: 0, tnd_mandatorycount: 0 })), 'Save specification').tnd_equipmentspecid

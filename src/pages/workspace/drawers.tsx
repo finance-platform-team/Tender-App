@@ -529,7 +529,7 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
 
-  // A manual line has no asset, so its MEP belongs to the line itself.
+  // The MEP entered here belongs to this line and replaces the one saved for its equipment.
   const lineId = line?.id
   const [mep, setMep] = useState<{ loaded: Mep; value: Mep; ready: boolean; error?: string }>(
     { loaded: EMPTY_MEP, value: EMPTY_MEP, ready: !lineId })
@@ -597,7 +597,7 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
 
         <div className="form-section">
           <h3 className="section-title">MEP Requirements</h3>
-          <p className="page-sub" style={{ margin: 0 }}>What the room must provide for this equipment. Leave all empty for none.</p>
+          <p className="page-sub" style={{ margin: 0 }}>{f.specId ? 'Only if this line differs. Leave all empty to use the MEP saved for this equipment.' : 'What the room must provide for this equipment. Leave all empty for none.'}</p>
         </div>
         {mep.error ? <div className="form-error" role="alert">{mep.error}</div>
           : !mep.ready ? <div className="readiness-note" style={{ padding: 0 }}>Loading MEP requirements…</div>
@@ -616,16 +616,16 @@ export function SpecsDrawer({ line, onClose, onEdit, onDeactivate }: {
 }) {
   const [state, setState] = useState<{ lineId: string; mep?: Mep; err?: string }>()
   const lineId = line?.id
-  const equipmentId = line?.equipmentId
+  const { refId, specId, equipmentId } = line ?? {}
 
   useEffect(() => {
     if (!lineId) return
     let alive = true
-    getMep({ id: lineId, equipmentId })
+    getMep({ id: lineId, refId, specId, equipmentId })
       .then((mep) => { if (alive) setState({ lineId, mep }) })
       .catch((e) => { if (alive) setState({ lineId, err: errText(e) }) })
     return () => { alive = false }
-  }, [lineId, equipmentId])
+  }, [lineId, refId, specId, equipmentId])
 
   const ready = state?.lineId === lineId
   const mep = ready ? state?.mep : undefined
@@ -704,10 +704,11 @@ function LineSpec({ line }: { line: EquipmentLine }) {
   if (!state.spec) {
     return (
       <div className="readiness-note" style={{ padding: 0 }}>
-        No specification linked. {refId ? 'Set it in Department Equipment Reference.' : 'Edit the line and choose the equipment from Equipment Specs.'}
+        No specification linked. {refId ? 'Choose the equipment in Department Equipment Reference.' : 'Edit the line and choose the equipment from Equipment Specs.'}
       </div>
     )
   }
+  if (state.spec.noSpecNeeded && !state.items.length) return <div className="readiness-note" style={{ padding: 0 }}>This item needs no technical specification.</div>
   return <><SpecAbout spec={state.spec} /><SpecRequirements items={state.items} /></>
 }
 

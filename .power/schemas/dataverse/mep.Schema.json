@@ -335,6 +335,22 @@
           "x-ms-read-only": true,
           "maxLength": 850
         },
+        "tnd_equipmentspec": {
+          "type": "string",
+          "title": "Equipment (Equipment Specs)",
+          "x-ms-dataverse-attribute": "tnd_equipmentspec",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_EquipmentSpec"
+        },
+        "tnd_equipmentspecname": {
+          "type": "string",
+          "title": "tnd_equipmentspecname",
+          "x-ms-dataverse-attribute": "tnd_equipmentspecname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_EquipmentSpecName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "tnd_hotwater": {
           "type": "string",
           "title": "Hot Water",

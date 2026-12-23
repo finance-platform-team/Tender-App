@@ -338,6 +338,37 @@
           "required": true,
           "maxLength": 200
         },
+        "tnd_nospecneeded": {
+          "type": "string",
+          "title": "No Specification Needed",
+          "x-ms-dataverse-attribute": "tnd_nospecneeded",
+          "x-ms-dataverse-type": "BooleanType",
+          "x-ms-schema-name": "tnd_NoSpecNeeded",
+          "enum": [
+            "No",
+            "Yes"
+          ],
+          "x-ms-enum-values": [
+            0,
+            1
+          ],
+          "Color": [
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "27a911b0-c3fe-f111-a2ce-00224882d001",
+          "x-ms-isGlobal": false,
+          "x-ms-optionsetdisplayname": "No Specification Needed",
+          "x-ms-optionSetType": "Boolean"
+        },
+        "tnd_nospecneededname": {
+          "type": "string",
+          "title": "tnd_nospecneededname",
+          "x-ms-dataverse-attribute": "tnd_nospecneededname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "tnd_nospecneededName",
+          "x-ms-read-only": true
+        },
         "tnd_overview": {
           "type": "string",
           "title": "Overview",

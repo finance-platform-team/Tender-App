@@ -27,6 +27,7 @@ export interface Tnd_equipmentspecsBase {
   tnd_itemcount?: number;
   tnd_mandatorycount?: number;
   tnd_name: string;
+  tnd_nospecneeded?: boolean;
   tnd_overview?: string;
   tnd_package?: string;
   tnd_primaryuse?: string;
@@ -51,6 +52,7 @@ export interface Tnd_equipmentspecs extends Tnd_equipmentspecsBase {
   owningbusinessunitname: string;
   statecodename?: string;
   statuscodename?: string;
+  tnd_nospecneededname?: string;
   versionnumber?: number;
   createdby?: object;
   _createdby_value?: string;

@@ -6,7 +6,7 @@ import {
 import { APPROVAL, today } from './choices'
 import { bind, loadProjectTree, unwrap } from './repo'
 import type { BusinessUnitRef, EquipmentLine, Project, ProjectDepartment, Room, SourceFile } from './types'
-import { listMeps, saveMep, type Mep } from './workspace'
+import { listMeps, saveMep, setDepartmentActive, type Mep } from './workspace'
 
 // Dataverse sets owner and state on create; the generated Base types still list them as required.
 type CreateArg<S extends { create: (r: never) => unknown }> = Parameters<S['create']>[0]
@@ -72,7 +72,14 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
     sourceBaselineId: input.mode === 'baseline' ? input.baselineId : undefined,
   }
 
-  if (input.mode === 'baseline' && input.baselineId) await copyTree(input.baselineId, project.id, onProgress)
+  if (input.mode === 'baseline' && input.baselineId) {
+    try { await copyTree(input.baselineId, project.id, onProgress) } catch (e) {
+      // Half a plan must not look like a finished copy. Names stay reserved on inactive projects, so this one gives its name back.
+      const failed = `${project.name} (copy failed ${created.tnd_boqprojectid.slice(0, 8)})`
+      await Tnd_boqprojectsService.update(project.id, { tnd_name: failed, statecode: 1, statuscode: 2 } as unknown as Parameters<typeof Tnd_boqprojectsService.update>[1]).catch(() => undefined)
+      throw new Error(`The project wasn't created because copying the baseline failed. Please try again. ${(e as Error).message}`)
+    }
+  }
   return project
 }
 
@@ -98,22 +105,31 @@ export async function copyDepartment(
   label: string,
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ department: ProjectDepartment; rooms: Room[]; lines: EquipmentLine[] }> {
-  const res = await copyParts(
-    { departments: [{ ...src.department, label: label.trim() }], rooms: src.rooms, lines: src.lines.filter((l) => !l.isRemoved) },
-    toProjectId, onProgress,
-  )
+  const res: CopiedParts = { departments: [], rooms: [], lines: [] }
+  try {
+    await copyParts(
+      { departments: [{ ...src.department, label: label.trim() }], rooms: src.rooms, lines: src.lines.filter((l) => !l.isRemoved) },
+      toProjectId, onProgress, res,
+    )
+  } catch (e) {
+    // Take the half-copied department out of the plan; a retry starts clean.
+    for (const d of res.departments) await setDepartmentActive(d.id, false).catch(() => undefined)
+    throw new Error(`The department wasn't copied. Please try again. ${(e as Error).message}`)
+  }
   return { department: res.departments[0], rooms: res.rooms, lines: res.lines }
 }
 
-/** Creates the given departments, their rooms and lines under toProjectId; returns the created records. */
+interface CopiedParts { departments: ProjectDepartment[]; rooms: Room[]; lines: EquipmentLine[] }
+
+/** Creates the given departments, their rooms and lines under toProjectId; adds each created record to `out`. */
 async function copyParts(
   src: { departments: ProjectDepartment[]; rooms: Room[]; lines: EquipmentLine[] },
   toProjectId: string,
   onProgress?: (done: number, total: number) => void,
-): Promise<{ departments: ProjectDepartment[]; rooms: Room[]; lines: EquipmentLine[] }> {
+  out: CopiedParts = { departments: [], rooms: [], lines: [] },
+): Promise<void> {
   const deptMap = new Map<string, string>()
   const roomMap = new Map<string, string>()
-  const out = { departments: [] as ProjectDepartment[], rooms: [] as Room[], lines: [] as EquipmentLine[] }
   let done = 0
   const total = src.departments.length + src.rooms.length + src.lines.length
   const tick = () => onProgress?.(++done, total)
@@ -173,7 +189,6 @@ async function copyParts(
     out.lines.push({ ...l, id: created.tnd_roomequipmentlineid, roomId })
     tick()
   })
-  return out
 }
 
 export interface ProjectSetupInput {

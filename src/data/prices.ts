@@ -1,7 +1,7 @@
 // Price Master: FR-08 (#84138) single price records, FR-09 (#84139) bulk import of approved price lists.
 import { Tnd_offersService, Tnd_pricemastersService } from '../generated'
 import { Currency, OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
-import { bind, getAllRows, unwrap } from './repo'
+import { bind, fileName, getAllRows, unwrap } from './repo'
 
 type Row = Record<string, unknown>
 const asRec = <T,>(rec: Row) => rec as unknown as T
@@ -66,7 +66,7 @@ function toPrice(r: Row): PriceRecord {
     vat: num(r, 'tnd_vatcost'),
     landed: num(r, 'tnd_landedunitcost'),
     status: toChoice(r.tnd_status),
-    attachmentName: str(r, 'tnd_attachment_name'),
+    attachmentName: fileName(r, 'tnd_attachment_name'),
     approvedOn: str(r, 'tnd_approvedon') || undefined,
     createdOn: str(r, 'createdon') || undefined,
     reviewComment: str(r, 'tnd_reviewcomment'),

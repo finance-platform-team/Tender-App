@@ -5,7 +5,8 @@ import {
   Tnd_pricemastersService,
 } from '../generated'
 import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice, today } from './choices'
-import { bind, getAllRows, unwrap } from './repo'
+import { bind, fileName, getAllRows, unwrap } from './repo'
+import { rateFor, type FxRate } from './fxRates'
 import { createPrice, type PriceRecord } from './prices'
 
 type Row = Record<string, unknown>
@@ -141,7 +142,7 @@ function toOffer(r: Row): Offer {
     quantity: num(r, 'tnd_quantityordered'), unitPrice: num(r, 'tnd_offerunitprice'), offerDate: str(r, 'tnd_offerdate').slice(0, 10),
     techDocs: toChoice(r.tnd_technicaldocumentsstatus), submittedByRole: toChoice(r.tnd_submittedbyrole), status: toChoice(r.tnd_status),
     projectId: lookup(r, 'tnd_project'), projectName: str(r, 'tnd_projectname'),
-    businessUnitId: lookup(r, 'tnd_businessunit'), businessUnitName: str(r, 'tnd_businessunitname'), attachmentName: str(r, 'tnd_attachment_name'),
+    businessUnitId: lookup(r, 'tnd_businessunit'), businessUnitName: str(r, 'tnd_businessunitname'), attachmentName: fileName(r, 'tnd_attachment_name'),
   }
 }
 
@@ -263,6 +264,20 @@ export async function listEvaluations(): Promise<Evaluation[]> {
     getAllRows(Tnd_offerevaluationsService, { filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load evaluations')),
     getAllRows(Tnd_offerevaluationscoresService, { filter: 'statecode eq 0' }).then((r) => unwrap(r, 'Load scores')),
   ])
+  return toEvaluations(evs, scores)
+}
+
+/** The offer's evaluation as saved now: another engineer, or a save that stopped half way, may have created it. */
+async function currentEvaluation(offerId: string): Promise<Evaluation | undefined> {
+  const evs = unwrap(await getAllRows(Tnd_offerevaluationsService, { filter: `_tnd_offer_value eq ${offerId} and statecode eq 0`, orderBy: ['createdon asc'], top: 1 }), 'Check evaluation')
+  if (!evs.length) return undefined
+  const scores = unwrap(await getAllRows(Tnd_offerevaluationscoresService, {
+    filter: `_tnd_evaluation_value eq ${evs[0].tnd_offerevaluationid} and statecode eq 0`,
+  }), 'Check scores')
+  return toEvaluations(evs, scores)[0]
+}
+
+function toEvaluations(evs: unknown[], scores: unknown[]): Evaluation[] {
   const byEval = new Map<string, Row[]>()
   for (const s of scores) {
     const r = s as unknown as Row
@@ -330,10 +345,10 @@ export function scoreState(criteria: Criterion[], answers: Answers): ScoreState 
 
 export interface SaveInput {
   offer: Offer
-  existing?: Evaluation
   criteria: Criterion[]
   answers: Answers
   endUserId?: string
+  endUserName?: string
   finalDecision?: number
   note: string
   prices: PriceRecord[]
@@ -357,7 +372,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
     if (i.finalDecision !== DECISION.Approved && i.finalDecision !== DECISION.Rejected) throw new Error('Choose the decision: Approved or Rejected')
     decision = i.finalDecision
   }
-  if (i.existing && (i.existing.decision === DECISION.Approved) && decision !== DECISION.Approved) {
+  const existing = await currentEvaluation(i.offer.id)
+  if (existing?.decision === DECISION.Approved && decision !== DECISION.Approved) {
     throw new Error('This offer is already Approved and in Price Master; its decision cannot be replaced by this save')
   }
 
@@ -370,8 +386,8 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
     'tnd_EndUserSelected@odata.bind': i.endUserId ? bind('systemusers', i.endUserId) : null,
   }
   // Null clears a user saved earlier; with none saved there is nothing to clear.
-  if (!i.endUserId && !i.existing?.endUserId) delete evalRec['tnd_EndUserSelected@odata.bind']
-  let evalId = i.existing?.id
+  if (!i.endUserId && !existing?.endUserId) delete evalRec['tnd_EndUserSelected@odata.bind']
+  let evalId = existing?.id
   if (evalId) unwrap(await Tnd_offerevaluationsService.update(evalId, asRec(evalRec)), 'Save evaluation')
   else {
     evalRec['tnd_Offer@odata.bind'] = bind('tnd_offers', i.offer.id)
@@ -379,7 +395,7 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
   }
 
   // Upsert one score row per answered criterion; remove rows no longer answered.
-  const rowIds: Record<string, string> = { ...(i.existing?.scoreRowIds ?? {}) }
+  const rowIds: Record<string, string> = { ...(existing?.scoreRowIds ?? {}) }
   for (const c of i.criteria) {
     const a = keep[c.id]
     const rowId = rowIds[c.id]
@@ -433,7 +449,7 @@ export async function saveEvaluation(i: SaveInput): Promise<{ message: string; e
   return {
     message, offerStatus, price,
     evaluation: {
-      id: evalId!, offerId: i.offer.id, endUserId: i.endUserId, endUserName: i.existing?.endUserName ?? '', gateScore: st.gateScore,
+      id: evalId!, offerId: i.offer.id, endUserId: i.endUserId, endUserName: i.endUserName ?? '', gateScore: st.gateScore,
       overallScore: st.gatePassed ? st.overall : undefined, decision, note: i.note.trim(), answers: keep as Answers, scoreRowIds: rowIds,
     },
   }
@@ -447,10 +463,16 @@ export interface Ranked { offer: Offer; evaluation?: Evaluation; rank?: number; 
 
 /**
  * Ranks offers only against offers for the same item (a room equipment line or a CAPEX line).
- * Eligible = evaluation completed and Approved. Order: eligible first → higher score → lower price;
+ * Eligible = evaluation completed and Approved. Order: eligible first → higher score → lower price
+ * (offers in different currencies are compared through the exchange rates; without a rate they come last);
  * only eligible offers get a rank number.
  */
-export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>): Ranked[] {
+export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>, rates: FxRate[]): Ranked[] {
+  const base = offers[0]?.currency
+  const price = (o: Offer) => {
+    const rate = o.currency === base ? 1 : o.currency != null && base != null ? rateFor(rates, o.currency, base) : undefined
+    return o.unitPrice != null && rate ? o.unitPrice * rate : Number.MAX_VALUE
+  }
   const rows = offers.map((o) => {
     const e = evals.get(o.id)
     return { offer: o, evaluation: e, eligible: e?.decision === DECISION.Approved && e.overallScore != null }
@@ -458,7 +480,7 @@ export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>): Rank
   rows.sort((a, b) =>
     Number(b.eligible) - Number(a.eligible)
     || (b.evaluation?.overallScore ?? -1) - (a.evaluation?.overallScore ?? -1)
-    || (a.offer.unitPrice ?? Infinity) - (b.offer.unitPrice ?? Infinity))
+    || price(a.offer) - price(b.offer))
   let n = 0
   return rows.map((r) => {
     const rank = r.eligible ? ++n : undefined

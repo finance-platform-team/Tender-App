@@ -4,7 +4,7 @@ import { Archive, Boxes, Building, ChevronDown, DoorOpen, Eraser, Hospital, Penc
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, QuantityBasis, label } from '../../data/choices'
 import {
-  addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, listInactive, setDepartmentActive, setRoomActive,
+  MAX_QTY, addDepartment, addLineFromReference, addManualLine, addRoom, clearRoom, deactivateManualLine, restoreLine, saveMep, saveRequiredQty, updateManualLine, updateRoom, listInactive, setDepartmentActive, setRoomActive,
 } from '../../data/workspace'
 import { deptTitle, type EquipmentLine, type ProjectDepartment, type Room } from '../../data/types'
 import { copyDepartment } from '../../data/writes'
@@ -238,7 +238,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
       <div className="page-head">
         <div>
           <h1 className="page-title">Project Workspace</h1>
-          <p className="page-sub">{project.name} · {tree.departments.length} departments · {tree.rooms.length} rooms · {tree.lines.filter((l) => !l.isRemoved).length} equipment lines</p>
+          <p className="page-sub">{project.name} · {count(tree.departments.length, 'department')} · {count(tree.rooms.length, 'room')} · {count(tree.lines.filter((l) => !l.isRemoved).length, 'equipment line')}</p>
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={() => open('dept')}><Plus /> Add Department</button>
@@ -467,8 +467,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   )
 }
 
-/** Far above any real quantity: stops a slipped key from filling the plan with billions. */
-const MAX_QTY = 100000
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 /** One planned line. Required Qty edits update the plan immediately and save shortly after. */
 function LineRow({ line, onSpecs, onError, picked, onPick, pickDisabled }: {

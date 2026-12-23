@@ -12,16 +12,17 @@ The code fixes are on the development copy only. They must be published before t
 ## How it was tested
 
 - Every screen was run with sample data, using correct and wrong inputs, on desktop and phone width.
-- Saving was checked in Dataverse for the save changes made in this round, using temporary records that were then deleted.
-- Existing live data was read only, not changed.
-- **Not tested:** saving from the screens on live data, real file upload and download, and several people editing the same project at once.
+- The full cycle was run from the screens on the real Dataverse: project, file, department, room, equipment, price, exchange rate, offer, evaluation, budget and reports. It used 39 temporary records, all deleted afterwards. Existing data was not changed.
+- Each Tender role did its own work in the app, checked against the permissions that role really has in Dataverse.
+- Saves were made to fail half way, then repeated.
+- **Not tested:** the published app inside Power Apps with a real tester's account, and several people editing the same project at once.
 
 ## Setup steps before testing
 
 1. Publish the app.
 2. Give each tester one Tender role: Project Planner, Biomedical Engineer, Supply Chain Officer or Commercial Officer. Nobody has one yet.
 3. Share the app with the testers.
-4. Have one tester of each role open the app first. The roles were checked in Dataverse, but not yet with a real user.
+4. Have one tester of each role open the app first. The permissions were tested, but not yet with a real user's account.
 5. Add today's exchange rates in Price Master > Exchange Rates.
 
 ## Found and fixed
@@ -43,6 +44,12 @@ The code fixes are on the development copy only. They must be published before t
 | 13 | Low | Required Qty accepted any size of number. | Limit of 100,000. |
 | 14 | Blocker | The four Tender roles had no permission on any Tender table, so only administrators could use the app. | Each role can read everything and change only what its job needs (see below). |
 | 15 | High | A price stored an FX rate without saying which currency it was for, so a USD to EGP rate was also used for a SAR project. | Rates are entered once, per pair of currencies, in Price Master > Exchange Rates. Budget uses the latest one. |
+| 16 | High | If saving an evaluation failed half way, trying again created a second evaluation for the same offer. | It continues the first one. If another engineer has already approved the offer, their decision is kept. |
+| 17 | High | If copying a project or department failed half way, an incomplete copy stayed in the plan and its name was taken. | The incomplete copy is made inactive and you can try again with the same name. |
+| 18 | Medium | If changing the bed count failed half way, the room was saved but its quantities were not. | Saving again completes it. |
+| 19 | Medium | File names with Arabic letters or symbols appeared as codes such as `%D8%B9`. | The real name shows. |
+| 20 | Low | Offers with the same score were ranked by price without looking at the currency. | Compared through the exchange rates. An offer without a rate comes last. |
+| 21 | Low | Manual lines and the equipment reference accepted any size of quantity. | Limit of 100,000. |
 
 ## What each role can change
 

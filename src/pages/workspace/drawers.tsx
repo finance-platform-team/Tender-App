@@ -4,7 +4,7 @@ import { listDepartmentMasters, loadProjectTree } from '../../data/repo'
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
-  EMPTY_MEP, MAX_BEDS, getMep, getLineSpecId, getMepRecord, listReferences, mepError, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
+  EMPTY_MEP, MAX_BEDS, MAX_QTY, getMep, getLineSpecId, getMepRecord, listReferences, mepError, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
 } from '../../data/workspace'
 import { FLOOR_LEVELS, floorKey, floorName, isNumbered } from '../../data/floors'
 import { getSpec, listSpecItems, type EquipmentSpec, type SpecItem } from '../../data/specs'
@@ -557,6 +557,7 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
     const factor = Number(f.factor)
     if (!f.name.trim()) { setErr('Choose the equipment from Equipment Specs'); return }
     if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
+    if (standardQty(f.basis ? Number(f.basis) : undefined, factor, room?.beds ?? 0) > MAX_QTY) { setErr(`Required Qty can't be more than ${MAX_QTY.toLocaleString('en-US')}`); return }
     const bad = mepError(mep.value)
     if (bad) { setErr(bad); return }
     setBusy(true)

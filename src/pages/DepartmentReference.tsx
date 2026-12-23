@@ -7,7 +7,7 @@ import {
   DUPLICATE_MSG, createReference, listAllReferences, updateReference, type ReferenceInput,
 } from '../data/reference'
 import { lacksSpec, listSpecs, type EquipmentSpec } from '../data/specs'
-import { EMPTY_MEP, getMepRecord, mepError, saveMep, type Mep, type Reference } from '../data/workspace'
+import { EMPTY_MEP, MAX_QTY, getMepRecord, mepError, saveMep, type Mep, type Reference } from '../data/workspace'
 import type { DepartmentMaster } from '../data/types'
 import { Drawer, EmptyState, StatusPill } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
@@ -229,6 +229,7 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, onClose, onSave,
     if (mustPick && !f.spec) { setErr('Enter the controlled equipment name'); return } // AC-01
     const qty = Number(f.qty)
     if (f.qty.trim() === '' || !(qty > 0)) { setErr('Standard Quantity must be more than 0'); return }
+    if (qty > MAX_QTY) { setErr(`Standard Quantity can't be more than ${MAX_QTY.toLocaleString('en-US')}`); return }
     if (f.spec && mep?.specId !== f.spec) { setErr('The MEP requirements are still loading. Try again in a moment'); return }
     const bad = mepReady && mepError(mep!.value)
     if (bad) { setErr(bad); return }

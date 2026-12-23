@@ -143,7 +143,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
       onCreated()
     } catch (ex) {
       const msg = (ex as Error).message
-      setErr(/duplicate|already exists|key/i.test(msg) ? `A project named ${name} already exists` : msg)
+      setErr(/duplicate|already exists/i.test(msg) ? `A project named ${name} already exists` : msg)
     } finally {
       setBusy(undefined)
     }

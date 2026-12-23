@@ -18,6 +18,8 @@ const ES = {
 } as const
 
 export const MAX_BEDS = 300
+/** Far above any real quantity: stops a slipped key from filling the plan with billions. */
+export const MAX_QTY = 100000
 
 /* ---------- Quantity rules ---------- */
 
@@ -261,9 +263,6 @@ export async function addRoom(projectDepartmentId: string, i: RoomInput): Promis
  * so a planner's manual override is never lost (NFR-01).
  */
 export async function updateRoom(room: Room, i: RoomInput, lines: EquipmentLine[]): Promise<{ room: Room; lines: EquipmentLine[] }> {
-  unwrap(await Tnd_roomsService.update(room.id, asRec({
-    tnd_name: i.roomMark.trim(), tnd_roommark: i.roomMark.trim(), tnd_remarkablespot: i.remarkableSpot.trim(), tnd_noofbeds: i.beds,
-  })), 'Save room')
   const changed: EquipmentLine[] = []
   if (i.beds !== room.beds) {
     for (const l of lines) {
@@ -280,6 +279,10 @@ export async function updateRoom(room: Room, i: RoomInput, lines: EquipmentLine[
       changed.push(next)
     }
   }
+  // Last, so if a line fails the room keeps its old bed count and saving again finishes the job.
+  unwrap(await Tnd_roomsService.update(room.id, asRec({
+    tnd_name: i.roomMark.trim(), tnd_roommark: i.roomMark.trim(), tnd_remarkablespot: i.remarkableSpot.trim(), tnd_noofbeds: i.beds,
+  })), 'Save room')
   return { room: { ...room, roomMark: i.roomMark.trim(), remarkableSpot: i.remarkableSpot.trim(), beds: i.beds }, lines: changed }
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Boxes, Building2, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe, Hospital, Hourglass, Lock, Paperclip, Plus, Scale, Search, Send, ShieldCheck, Target, Trophy } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { Currency, OFFER_STATUS, OfferStatus, PRICE_STATUS, label, today } from '../data/choices'
+import { listRates, type FxRate } from '../data/fxRates'
 import { listPrices, money, type PriceRecord } from '../data/prices'
 import {
   DECISION, Decision, GATE_PASS, MAX_OFFER_FILE_BYTES, OFFER_FOR, OfferFor, REQUIRED_OFFER_MSG, SubmittedByRole, TechDocsStatus, itemKey, listAllOffers, listCriteria,
@@ -63,6 +64,7 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [refs, setRefs] = useState<Reference[]>([])
   const [deptNames, setDeptNames] = useState<Map<string, string>>(new Map())
+  const [rates, setRates] = useState<FxRate[]>([])
   const [units, setUnits] = useState<BusinessUnitRef[]>([])
   const [q, setQ] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -80,6 +82,7 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
     Promise.all([listAllReferences(), listDepartmentMasters()])
       .then(([r, d]) => { if (alive) { setRefs(r); setDeptNames(new Map(d.map((x) => [x.id, x.name]))) } })
       .catch(() => { /* names fall back to the offer's own item */ })
+    listRates().then((r) => { if (alive) setRates(r) }).catch(() => { /* only breaks a tie between offers in different currencies */ })
     listBusinessUnits().then((b) => { if (alive) setUnits(b) }).catch(() => { /* the CAPEX form says none could be loaded */ })
     return () => { alive = false }
   }, [])
@@ -125,13 +128,13 @@ export function OffersEvaluation({ onNavigate }: { onNavigate: (p: PageId) => vo
         : ref ? [deptNames.get(ref.departmentId), ref.refCode].filter(Boolean).join(' · ') : 'Manual line'
       const accepted = list.filter((x) => x.status === OFFER_STATUS.Approved).length
       return {
-        key, name, sub, capex: o.offerFor === OFFER_FOR.Capex, rows: rankGroup(list, evalByOffer), accepted,
+        key, name, sub, capex: o.offerFor === OFFER_FOR.Capex, rows: rankGroup(list, evalByOffer, rates), accepted,
         pending: list.filter((x) => x.status === OFFER_STATUS.Pending || x.status === OFFER_STATUS.Clarification).length,
         rejected: list.filter((x) => x.status === OFFER_STATUS.Rejected).length, mine: list.filter(isMine).length,
       }
     }).sort((a, b) => Number(a.accepted >= TARGET) - Number(b.accepted >= TARGET) || a.name.localeCompare(b.name))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offers, evals, lines, refs, deptNames, scope, stream])
+  }, [offers, evals, lines, refs, deptNames, scope, stream, rates])
   const metCount = equipment.filter((g) => g.accepted >= TARGET).length
   const pendingEquip = equipment.filter((g) => g.pending > 0).length
   const acceptedOffers = equipment.reduce((s, g) => s + g.accepted, 0)
@@ -566,7 +569,7 @@ function EvaluationDrawer({ offer, itemLabel, criteria, existing, prices, onClos
 
   const save = async () => {
     setBusy(true); setErr(undefined)
-    try { onSaved(await saveEvaluation({ offer, existing, criteria, answers, endUserId: endUser?.id, finalDecision: decision, note, prices })) }
+    try { onSaved(await saveEvaluation({ offer, criteria, answers, endUserId: endUser?.id, endUserName: endUser?.name, finalDecision: decision, note, prices })) }
     catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
 

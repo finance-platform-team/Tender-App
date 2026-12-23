@@ -48,6 +48,12 @@ export async function getAllRows<T>(
   return { success: true, data: rows }
 }
 
+/** The name of a stored file. Dataverse keeps Arabic letters and symbols percent-encoded ("%D8%B9…"). */
+export function fileName(r: Record<string, unknown>, column: string): string {
+  const v = r[column] == null ? '' : String(r[column])
+  try { return decodeURIComponent(v) } catch { return v } // a plain name that contains "%"
+}
+
 /** Value for a "Lookup@odata.bind" field. */
 export const bind = (entitySet: string, id: string) => `/${entitySet}(${id})`
 
@@ -136,7 +142,7 @@ function toSourceFile(x: Tnd_sourcefiles): SourceFile {
   return {
     id: x.tnd_sourcefileid,
     projectId: lookup(r, 'tnd_project') ?? '',
-    name: str(r, 'tnd_file_name') || str(r, 'tnd_name'),
+    name: fileName(r, 'tnd_file_name') || str(r, 'tnd_name'),
     designRevision: str(r, 'tnd_designrevision'),
     uploadDate: day(r.tnd_uploaddate),
   }

@@ -14,13 +14,14 @@ import { useToast } from '../components/hooks'
 const ALL = 'all'
 const errText = (e: unknown) => (e as Error).message
 
-export function EquipmentSpecs() {
+/** `addName` opens the form for a new specification straight away, starting with that name. */
+export function EquipmentSpecs({ addName }: { addName?: string }) {
   const [specs, setSpecs] = useState<EquipmentSpec[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [pkg, setPkg] = useState(ALL)
   const [q, setQ] = useState('')
   const [shown, setShown] = useState<EquipmentSpec>()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(addName !== undefined)
   const [opened, setOpened] = useState(0)
   const { toast, node: toastNode } = useToast()
 
@@ -135,7 +136,7 @@ export function EquipmentSpecs() {
       </div>
 
       <SpecDrawer
-        key={`${shown?.id ?? 'new'}-${opened}`} spec={shown} open={open} packages={packages.map(([p]) => p).filter((p) => p !== NO_PACKAGE)}
+        key={`${shown?.id ?? 'new'}-${opened}`} spec={shown} open={open && !!specs} newName={opened === 0 ? addName : undefined} packages={packages.map(([p]) => p).filter((p) => p !== NO_PACKAGE)}
         onClose={() => setOpen(false)} onSaveSpec={onSaveSpec} onItemSaved={onItemSaved}
       />
       {toastNode}
@@ -143,8 +144,8 @@ export function EquipmentSpecs() {
   )
 }
 
-function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: {
-  spec?: EquipmentSpec; open: boolean; packages: string[]; onClose: () => void
+function SpecDrawer({ spec, open, newName, packages, onClose, onSaveSpec, onItemSaved }: {
+  spec?: EquipmentSpec; open: boolean; newName?: string; packages: string[]; onClose: () => void
   onSaveSpec: (i: SpecInput) => Promise<void>
   onItemSaved: (specId: string, counts: Pick<EquipmentSpec, 'itemCount' | 'mandatoryCount'>, message: string) => void
 }) {
@@ -186,7 +187,7 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
         <button className="btn btn-primary" type="submit" form="spec-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
         {form === 'spec' ? (
-          <SpecForm spec={spec} packages={packages} onSave={(i) => run(async () => { await onSaveSpec(i); setForm(undefined) })} />
+          <SpecForm spec={spec} newName={newName} packages={packages} onSave={(i) => run(async () => { await onSaveSpec(i); setForm(undefined) })} />
         ) : (
           <ItemForm item={item} items={items ?? []} onSave={(i) => run(async () => {
             const r = await saveSpecItem(spec!.id, item?.id, i, items ?? [])
@@ -217,9 +218,9 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
   )
 }
 
-function SpecForm({ spec, packages, onSave }: { spec?: EquipmentSpec; packages: string[]; onSave: (i: SpecInput) => Promise<void> }) {
+function SpecForm({ spec, newName = '', packages, onSave }: { spec?: EquipmentSpec; newName?: string; packages: string[]; onSave: (i: SpecInput) => Promise<void> }) {
   const [f, setF] = useState<SpecInput>(() => ({
-    name: spec?.name ?? '', package: (spec?.packages ?? []).filter((p) => p !== NO_PACKAGE).join(' / '), deviceName: spec?.deviceName ?? '',
+    name: spec?.name ?? newName, package: (spec?.packages ?? []).filter((p) => p !== NO_PACKAGE).join(' / '), deviceName: spec?.deviceName ?? '',
     primaryUse: spec?.primaryUse ?? '', overview: spec?.overview ?? '', boqNames: (spec?.boqNames ?? []).join('\n'),
   }))
   const [err, setErr] = useState<string>()

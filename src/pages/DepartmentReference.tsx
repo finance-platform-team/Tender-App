@@ -17,13 +17,14 @@ import { useToast } from '../components/hooks'
 const ALL = 'all'
 const errText = (e: unknown) => (e as Error).message
 
-export function DepartmentReference() {
+export function DepartmentReference({ onAddSpec }: { onAddSpec: (name: string) => void }) {
   const [depts, setDepts] = useState<DepartmentMaster[]>()
   const [refs, setRefs] = useState<Reference[]>()
   const [assets, setAssets] = useState<Asset[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [deptId, setDeptId] = useState(ALL)
   const [q, setQ] = useState('')
+  const [noSpecOnly, setNoSpecOnly] = useState(false)
   const [editing, setEditing] = useState<Reference | 'new'>()
   const [drawerKey, setDrawerKey] = useState(0)
   const { toast, node: toastNode } = useToast()
@@ -44,8 +45,10 @@ export function DepartmentReference() {
   }, [refs])
 
   const needle = q.trim().toLowerCase()
-  const rows = (refs ?? [])
-    .filter((r) => deptId === ALL || r.departmentId === deptId)
+  const inDept = (refs ?? []).filter((r) => deptId === ALL || r.departmentId === deptId)
+  const noSpec = inDept.filter((r) => !r.specId).length
+  const rows = inDept
+    .filter((r) => !noSpecOnly || !r.specId)
     .filter((r) => !needle || [r.name, r.refCode, r.brand, r.model, deptName.get(r.departmentId) ?? ''].some((s) => s.toLowerCase().includes(needle)))
     .sort((a, b) => (deptName.get(a.departmentId) ?? '').localeCompare(deptName.get(b.departmentId) ?? '') || a.name.localeCompare(b.name))
 
@@ -65,6 +68,7 @@ export function DepartmentReference() {
         throw new Error(`${saved.name} saved, but MEP requirements were not: ${errText(ex)}`)
       }
     }
+    if (!existing && saved.specId) setNoSpecOnly(false) // so the new row is not hidden
     if (!existing && deptId !== ALL && deptId !== saved.departmentId) setDeptId(saved.departmentId)
     setEditing(undefined)
     toast(existing ? `${saved.name} updated` : `${saved.name} added to ${deptName.get(saved.departmentId) ?? 'the reference'}`)
@@ -111,6 +115,10 @@ export function DepartmentReference() {
               <h2 className="section-title" style={{ margin: 0 }}>{deptId === ALL ? 'All departments' : deptName.get(deptId)}</h2>
               <div className="page-sub">{rows.length} reference equipment</div>
             </div>
+            <div className="segmented">
+              <button className={noSpecOnly ? '' : 'on'} onClick={() => setNoSpecOnly(false)}>All ({inDept.length})</button>
+              <button className={noSpecOnly ? 'on' : ''} onClick={() => setNoSpecOnly(true)}>No spec ({noSpec})</button>
+            </div>
             <label className="table-search">
               <Search />
               <input className="input" placeholder="Search equipment or ID…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -118,9 +126,9 @@ export function DepartmentReference() {
           </div>
           {!refs && !loadErr && <div className="dropdown-empty">Loading…</div>}
           {refs && rows.length === 0 && (
-            <EmptyState icon={<Boxes />} title={needle ? 'No matching equipment' : 'No reference equipment yet'}
-              action={!needle ? <button className="btn" onClick={() => open('new')}><Plus /> Add Reference Equipment</button> : undefined}>
-              {!needle && 'Define the essential equipment and quantity basis for this department.'}
+            <EmptyState icon={<Boxes />} title={needle ? 'No matching equipment' : noSpecOnly && inDept.length ? 'Every equipment has a specification' : 'No reference equipment yet'}
+              action={!needle && !inDept.length ? <button className="btn" onClick={() => open('new')}><Plus /> Add Reference Equipment</button> : undefined}>
+              {!needle && !inDept.length && 'Define the essential equipment and quantity basis for this department.'}
             </EmptyState>
           )}
           {rows.length > 0 && (
@@ -136,7 +144,10 @@ export function DepartmentReference() {
                   {rows.map((r) => (
                     <tr key={r.id} onClick={() => open(r)}>
                       <td className="nowrap mono">{r.refCode || '—'}</td>
-                      <td className="cell-name">{r.name}</td>
+                      <td>
+                        <span className="cell-name">{r.name}</span>
+                        {!r.specId && <> <StatusPill tone="warn">No spec</StatusPill></>}
+                      </td>
                       {deptId === ALL && <td>{deptName.get(r.departmentId) ?? '—'}</td>}
                       <td>{r.essentiality != null
                         ? <StatusPill tone={label(Essentiality, r.essentiality) === 'Essential' ? 'ok' : 'none'}>{label(Essentiality, r.essentiality)}</StatusPill>
@@ -156,16 +167,16 @@ export function DepartmentReference() {
       <ReferenceDrawer
         key={drawerKey} open={!!editing} reference={editing === 'new' ? undefined : editing}
         defaultDept={deptId === ALL ? '' : deptId} depts={depts ?? []} assets={assets ?? []}
-        onClose={() => setEditing(undefined)} onSave={onSave}
+        onClose={() => setEditing(undefined)} onSave={onSave} onAddSpec={onAddSpec}
       />
       {toastNode}
     </div>
   )
 }
 
-function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose, onSave }: {
+function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose, onSave, onAddSpec }: {
   open: boolean; reference?: Reference; defaultDept: string; depts: DepartmentMaster[]; assets: Asset[]
-  onClose: () => void; onSave: (i: ReferenceInput, mep?: Mep) => Promise<void>
+  onClose: () => void; onSave: (i: ReferenceInput, mep?: Mep) => Promise<void>; onAddSpec: (name: string) => void
 }) {
   const [f, setF] = useState(() => ({
     dept: reference?.departmentId ?? defaultDept,
@@ -207,9 +218,9 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!f.dept) { setErr('Select the department'); return }
     const asset = assets.find((a) => a.id === f.asset)
     if (!asset) { setErr('Enter the controlled equipment name'); return } // AC-01
-    if (!f.dept) { setErr('Select the department'); return }
     const qty = Number(f.qty)
     if (f.qty.trim() === '' || !(qty > 0)) { setErr('Standard Quantity must be more than 0'); return }
     const bad = mep && mepError(mep.value)
@@ -241,13 +252,15 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
             {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </Field>
+        <SpecPicker label="Specification" specId={f.spec} onChange={(s) => set('spec', s?.id ?? '')}
+          hint="Shows the technical specification in every project that uses this equipment. Without one it is marked No spec."
+          onOther={onAddSpec} otherLabel="Not listed? Add to Equipment Specs" />
         <Field label="Equipment Name" required hint="From the controlled equipment master.">
           <select className="input" value={f.asset} onChange={(e) => pickAsset(e.target.value)}>
             <option value="">Select equipment…</option>
             {assets.map((a) => <option key={a.id} value={a.id}>{assetName(a)}{a.equipmentName ? ` — ${a.code}` : ''}</option>)}
           </select>
         </Field>
-        <SpecPicker label="Specification" hint="Optional. Shows this equipment's technical specification in every project that uses it." specId={f.spec} onChange={(s) => set('spec', s?.id ?? '')} />
         <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>

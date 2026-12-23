@@ -4,11 +4,12 @@ import { PencilLine } from 'lucide-react'
 import { listSpecs, type EquipmentSpec } from '../data/specs'
 import { Field } from './form'
 
-export function SpecPicker({ label, required, hint, specId, onChange, onOther }: {
+export function SpecPicker({ label, required, hint, specId, onChange, onOther, otherLabel = 'Other' }: {
   label: string; required?: boolean; hint: string; specId: string
   onChange: (s: EquipmentSpec | undefined) => void
   /** Offers "Other" for equipment that isn't listed, with the text searched for. */
   onOther?: (typed: string) => void
+  otherLabel?: string
 }) {
   const [specs, setSpecs] = useState<EquipmentSpec[]>()
   const [error, setError] = useState<string>()
@@ -53,7 +54,7 @@ export function SpecPicker({ label, required, hint, specId, onChange, onOther }:
           </button>
         ))}
       </div>
-      {onOther && <button type="button" className="btn" onClick={() => onOther(typed)}><PencilLine /> Other{typed && `: “${typed}”`}</button>}
+      {onOther && <button type="button" className="btn" onClick={() => onOther(typed)}><PencilLine /> {otherLabel}{typed && `: “${typed}”`}</button>}
     </div>
   )
 }

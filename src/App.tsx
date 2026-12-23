@@ -55,7 +55,9 @@ export default function App() {
     animateTheme(t, () => { setTheme(t); saveTheme(t) }, origin)
   }, [theme])
   const toggleTheme = useCallback(() => changeTheme(theme === 'dark' ? 'light' : 'dark'), [theme, changeTheme])
-  const navigate = useCallback((p: PageId) => { setPage(p); setMobileNav(false) }, [])
+  // The equipment name to start a new specification with, when Department Equipment Reference sends the user to add one.
+  const [newSpec, setNewSpec] = useState<string>()
+  const navigate = useCallback((p: PageId) => { setPage(p); setNewSpec(undefined); setMobileNav(false) }, [])
 
   return (
     <ProjectProvider>
@@ -72,8 +74,8 @@ export default function App() {
             {page === 'dashboard' ? <Dashboard onNavigate={navigate} />
               : page === 'intake' ? <DesignIntake onNavigate={navigate} />
               : page === 'workspace' ? <ProjectWorkspace onNavigate={navigate} />
-              : page === 'reference' ? <DepartmentReference />
-              : page === 'specs' ? <EquipmentSpecs />
+              : page === 'reference' ? <DepartmentReference onAddSpec={(name) => { navigate('specs'); setNewSpec(name) }} />
+              : page === 'specs' ? <EquipmentSpecs addName={newSpec} />
               : page === 'prices' ? <PriceMaster />
               : page === 'budget' ? <Budget onNavigate={navigate} />
               : page === 'offers' ? <OffersEvaluation onNavigate={navigate} />

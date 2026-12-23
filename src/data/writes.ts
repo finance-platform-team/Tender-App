@@ -5,7 +5,7 @@ import {
 } from '../generated'
 import { APPROVAL } from './choices'
 import { bind, loadProjectTree, unwrap } from './repo'
-import type { EquipmentLine, Project, ProjectDepartment, Room, SourceFile } from './types'
+import type { BusinessUnitRef, EquipmentLine, Project, ProjectDepartment, Room, SourceFile } from './types'
 import { listMeps, saveMep, type Mep } from './workspace'
 
 // Dataverse sets owner and state on create; the generated Base types still list them as required.
@@ -31,8 +31,8 @@ export type CreationMode = 'blank' | 'baseline' | 'later'
 export interface NewProjectInput {
   mode: CreationMode
   name: string
-  hospital: string
-  country?: number
+  /** The hospital the project is for. */
+  businessUnit: BusinessUnitRef
   projectType?: number
   budgetCurrency?: number
   creationDate: string
@@ -46,12 +46,12 @@ const INTAKE = { Start: 932100000, Later: 932100001 } as const
 export async function createProject(input: NewProjectInput, onProgress?: (msg: string) => void): Promise<Project> {
   const rec: Record<string, unknown> = {
     tnd_name: input.name.trim(),
-    tnd_hospital: input.hospital.trim(),
+    tnd_hospital: input.businessUnit.name,
+    'tnd_BusinessUnit@odata.bind': bind('businessunits', input.businessUnit.id),
     tnd_creationdate: input.creationDate,
     tnd_designintakemode: input.mode === 'later' ? INTAKE.Later : INTAKE.Start,
     tnd_approvalstatus: APPROVAL.Pending,
   }
-  if (input.country != null) rec.tnd_country = input.country
   if (input.projectType != null) rec.tnd_projecttype = input.projectType
   if (input.budgetCurrency != null) rec.tnd_budgetcurrency = input.budgetCurrency
   if (input.designRevision?.trim()) rec.tnd_designrevision = input.designRevision.trim()
@@ -65,8 +65,9 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
     id: created.tnd_boqprojectid,
     name: rec.tnd_name as string,
     code,
-    hospital: rec.tnd_hospital as string,
-    country: input.country,
+    hospital: input.businessUnit.name,
+    businessUnitId: input.businessUnit.id,
+    country: input.businessUnit.region,
     projectType: input.projectType,
     budgetCurrency: input.budgetCurrency,
     creationDate: input.creationDate,
@@ -167,6 +168,7 @@ async function copyParts(
     }
     if (l.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind(ES.references, l.refId)
     if (l.equipmentId) rec['tnd_Equipment@odata.bind'] = bind(ES.assets, l.equipmentId)
+    if (l.specId) rec['tnd_EquipmentSpec@odata.bind'] = bind('tnd_equipmentspecs', l.specId)
     if (l.equipmentType != null) rec.tnd_equipmenttype = l.equipmentType
     if (l.quantityBasis != null) rec.tnd_quantitybasis = l.quantityBasis
     if (l.essentiality != null) rec.tnd_essentiality = l.essentiality
@@ -180,8 +182,8 @@ async function copyParts(
 }
 
 export interface ProjectSetupInput {
-  hospital: string
-  country?: number
+  /** Left out on a project whose hospital was typed before the list existed: the typed name is kept. */
+  businessUnit?: BusinessUnitRef
   designRevision: string
   approvalStatus?: number
 }
@@ -198,10 +200,12 @@ export function nextPriceLock(current: { priceLockDate?: string }, nextStatus: n
 /** FR-03 AC-01: saves the approved project setup. Project Code is a system auto-number and is never written. */
 export async function saveProjectSetup(id: string, s: ProjectSetupInput, current: { priceLockDate?: string }): Promise<{ priceLockDate?: string }> {
   const rec: Record<string, unknown> = {
-    tnd_hospital: s.hospital.trim(),
     tnd_designrevision: s.designRevision.trim(),
-    tnd_country: s.country ?? null,
     tnd_approvalstatus: s.approvalStatus ?? null,
+  }
+  if (s.businessUnit) {
+    rec.tnd_hospital = s.businessUnit.name
+    rec['tnd_BusinessUnit@odata.bind'] = bind('businessunits', s.businessUnit.id)
   }
   const lock = nextPriceLock(current, s.approvalStatus)
   if (lock !== undefined) rec.tnd_pricelockdate = lock

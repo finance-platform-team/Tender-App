@@ -45,6 +45,7 @@ export interface Tnd_roomequipmentlinesBase {
   tnd_brand?: string;
   "tnd_DeptEquipRef@odata.bind"?: string;
   "tnd_Equipment@odata.bind"?: string;
+  "tnd_EquipmentSpec@odata.bind"?: string;
   tnd_equipmenttype?: Tnd_roomequipmentlinestnd_equipmenttype;
   tnd_essentiality?: Tnd_roomequipmentlinestnd_essentiality;
   tnd_factor?: number;
@@ -77,6 +78,7 @@ export interface Tnd_roomequipmentlines extends Tnd_roomequipmentlinesBase {
   statuscodename?: string;
   tnd_deptequiprefname?: string;
   tnd_equipmentname?: string;
+  tnd_equipmentspecname?: string;
   tnd_equipmenttypename?: string;
   tnd_essentialityname?: string;
   tnd_isremovedname?: string;
@@ -101,6 +103,8 @@ export interface Tnd_roomequipmentlines extends Tnd_roomequipmentlinesBase {
   _tnd_deptequipref_value?: string;
   tnd_equipment?: object;
   _tnd_equipment_value?: string;
+  tnd_equipmentspec?: object;
+  _tnd_equipmentspec_value?: string;
   tnd_room?: object;
   _tnd_room_value?: string;
 }

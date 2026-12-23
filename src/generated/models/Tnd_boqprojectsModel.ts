@@ -13,9 +13,9 @@ export const Tnd_boqprojectsstatuscode = {
 } as const;
 export type Tnd_boqprojectsstatuscode = keyof typeof Tnd_boqprojectsstatuscode;
 export const Tnd_boqprojectstnd_approvalstatus = {
-  932100000: 'Draft',
+  932100000: 'Pending',
   932100001: 'PendingApproval',
-  932100002: 'ApprovedforBOQPlanning',
+  932100002: 'Done',
   932100003: 'ReturnedforRevision'
 } as const;
 export type Tnd_boqprojectstnd_approvalstatus = keyof typeof Tnd_boqprojectstnd_approvalstatus;
@@ -58,6 +58,7 @@ export interface Tnd_boqprojectsBase {
   tnd_approvalstatus?: Tnd_boqprojectstnd_approvalstatus;
   tnd_boqprojectid: string;
   tnd_budgetcurrency?: Tnd_boqprojectstnd_budgetcurrency;
+  "tnd_BusinessUnit@odata.bind"?: string;
   tnd_country?: Tnd_boqprojectstnd_country;
   tnd_creationdate?: string;
   tnd_designintakemode?: Tnd_boqprojectstnd_designintakemode;
@@ -89,6 +90,7 @@ export interface Tnd_boqprojects extends Tnd_boqprojectsBase {
   statuscodename?: string;
   tnd_approvalstatusname?: string;
   tnd_budgetcurrencyname?: string;
+  tnd_businessunitname?: string;
   tnd_countryname?: string;
   tnd_designintakemodename?: string;
   tnd_projecttypename?: string;
@@ -108,6 +110,8 @@ export interface Tnd_boqprojects extends Tnd_boqprojectsBase {
   _owningteam_value?: string;
   owninguser?: object;
   _owninguser_value?: string;
+  tnd_businessunit?: object;
+  _tnd_businessunit_value?: string;
   tnd_sourcebaselineproject?: object;
   _tnd_sourcebaselineproject_value?: string;
 }

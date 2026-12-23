@@ -5,7 +5,7 @@ import {
   RefreshCw, Scale, Wallet,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { activeLock, approvalLabel, isDone, Country, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
+import { activeLock, approvalLabel, isDone, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
 import { listAllOffers, type Offer } from '../data/offers'
@@ -91,7 +91,7 @@ export function Dashboard({ onNavigate }: Props) {
   const chips: { icon: ReactNode; text: string }[] = [
     { icon: <Hash />, text: project.code },
     { icon: <Hospital />, text: project.hospital },
-    { icon: <MapPin />, text: label(Country, project.country) },
+    { icon: <MapPin />, text: project.country },
     { icon: <Layers />, text: label(ProjectType, project.projectType) },
   ].filter((c) => c.text)
 

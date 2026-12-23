@@ -4,12 +4,16 @@ import { listDepartmentMasters, loadProjectTree } from '../../data/repo'
 import { useProjects } from '../../data/projectStore'
 import { EquipmentType, Essentiality, QuantityBasis, label } from '../../data/choices'
 import {
-  EMPTY_MEP, MAX_BEDS, getMep, getMepRecord, listReferences, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
+  EMPTY_MEP, MAX_BEDS, getMep, getLineSpecId, getMepRecord, listReferences, mepError, standardQty, type ManualLineInput, type Mep, type Reference, type RoomInput,
 } from '../../data/workspace'
+import { FLOOR_LEVELS, floorKey, floorName, isNumbered } from '../../data/floors'
+import { getSpec, listSpecItems, type EquipmentSpec, type SpecItem } from '../../data/specs'
 import { deptTitle, type DepartmentMaster, type EquipmentLine, type ProjectDepartment, type ProjectTree, type Room } from '../../data/types'
 import { Drawer, EmptyState, StatusPill } from '../../components/ui'
 import { ChoiceSelect, Field } from '../../components/form'
 import { MepFields } from '../../components/MepFields'
+import { SpecPicker } from '../../components/SpecPicker'
+import { SpecAbout, SpecRequirements } from '../../components/SpecRequirements'
 
 const errText = (e: unknown) => (e as Error).message
 
@@ -48,7 +52,8 @@ function NewDepartmentForm({ existing, onSave, onDone }: {
   const [masters, setMasters] = useState<DepartmentMaster[]>()
   const [loadErr, setLoadErr] = useState<string>()
   const [deptId, setDeptId] = useState('')
-  const [floor, setFloor] = useState('')
+  const [level, setLevel] = useState('')
+  const [floorNo, setFloorNo] = useState('')
   const [tag, setTag] = useState('')
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -60,14 +65,16 @@ function NewDepartmentForm({ existing, onSave, onDone }: {
     return () => { alive = false }
   }, [open, masters])
 
-  const reset = () => { setDeptId(''); setFloor(''); setTag(''); setErr(undefined) }
+  const reset = () => { setDeptId(''); setLevel(''); setFloorNo(''); setTag(''); setErr(undefined) }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const m = masters?.find((x) => x.id === deptId)
     if (!m) { setErr('Enter a department name to continue'); return } // AC-02
+    if (isNumbered(level) && !(Number.isInteger(Number(floorNo)) && Number(floorNo) >= 1)) { setErr(`Enter the ${level.toLowerCase()} number, 1 or more`); return }
+    const floor = floorName(level, floorNo)
     // The same department may appear more than once when the floor or the label tells them apart.
-    if (existing.some((d) => d.departmentId === m.id && same(d.floor, floor) && same(d.label, tag))) {
-      setErr(`${[m.name, tag.trim()].filter(Boolean).join(' – ')}${floor.trim() ? ` on ${floor.trim()}` : ''} is already in this project. Give it a different label or floor.`); return
+    if (existing.some((d) => d.departmentId === m.id && floorKey(d.floor) === floorKey(floor) && same(d.label, tag))) {
+      setErr(`${[m.name, tag.trim()].filter(Boolean).join(' – ')}${floor ? ` on ${floor}` : ''} is already in this project. Give it a different label or floor.`); return
     }
     setBusy(true)
     try { await onSave(m, floor, tag); reset() } catch (ex) { setErr(errText(ex)) } finally { setBusy(false) }
@@ -84,9 +91,19 @@ function NewDepartmentForm({ existing, onSave, onDone }: {
         <Field label="Label" hint='Optional. Tells two of the same department apart, e.g. "East Wing" or "Pediatric".'>
           <input className="input" value={tag} onChange={(e) => { setTag(e.target.value); setErr(undefined) }} maxLength={100} />
         </Field>
-        <Field label="Floor" hint='For example "2nd Floor"'>
-          <input className="input" value={floor} onChange={(e) => { setFloor(e.target.value); setErr(undefined) }} maxLength={50} />
-        </Field>
+        <div className="form-row">
+          <Field label="Floor">
+            <select className="input" value={level} onChange={(e) => { setLevel(e.target.value); setErr(undefined) }}>
+              <option value="">Not set</option>
+              {FLOOR_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </Field>
+          {isNumbered(level) && (
+            <Field label={`${level} Number`} required>
+              <input className="input" type="number" min={1} step={1} value={floorNo} onChange={(e) => { setFloorNo(e.target.value); setErr(undefined) }} />
+            </Field>
+          )}
+        </div>
         {busy && <div className="field-hint">Saving…</div>}
         {(err || loadErr) && <div className="form-error" role="alert">{err ?? loadErr}</div>}
       </form>
@@ -165,7 +182,7 @@ function CopyDepartmentForm({ existing, onCopy, onDone }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!dept) { setErr('Choose the project and the department to copy'); return }
-    if (existing.some((d) => d.departmentId === dept.departmentId && same(d.floor, dept.floor) && same(d.label, tag))) {
+    if (existing.some((d) => d.departmentId === dept.departmentId && floorKey(d.floor) === floorKey(dept.floor) && same(d.label, tag))) {
       setErr(`${[dept.departmentName, tag.trim()].filter(Boolean).join(' – ')} is already in this project. Give the copy a different label.`); return
     }
     setProgress('Copying…')
@@ -503,9 +520,9 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   open: boolean; room?: Room; line?: EquipmentLine; onClose: () => void; onSave: (i: ManualLineInput, mep?: Mep) => Promise<void>
 }) {
   const blank = () => line ? {
-    name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
+    specId: line.specId ?? '', other: line.specId ? '' : 'yes', name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
     factor: String(line.factor), ess: line.essentiality?.toString() ?? '', brand: line.brand ?? '', model: line.model ?? '',
-  } : { name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' }
+  } : { specId: '', other: '', name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' }
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -532,14 +549,14 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const factor = Number(f.factor)
-    if (!f.name.trim()) { setErr('Enter the equipment name'); return }
+    if (!f.name.trim()) { setErr(f.other ? 'Enter the equipment name' : 'Choose the equipment, or Other to type its name'); return }
     if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
-    const dp = mep.value.dataPoints
-    if (dp != null && !(Number.isInteger(dp) && dp >= 0)) { setErr('Data Points must be a whole number, 0 or more'); return }
+    const bad = mepError(mep.value)
+    if (bad) { setErr(bad); return }
     setBusy(true)
     try {
       await onSave({
-        name: f.name, equipmentType: f.type ? Number(f.type) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
+        specId: f.specId || undefined, name: f.name, equipmentType: f.type ? Number(f.type) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined, factor,
         essentiality: f.ess ? Number(f.ess) : undefined, brand: f.brand, model: f.model,
       }, mepChanged ? mep.value : undefined)
       setF(blank())
@@ -555,7 +572,18 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
     </>}>
       <form id="manual-form" className="form-grid" onSubmit={submit} noValidate>
         <p className="page-sub" style={{ margin: 0 }}>A manual line is not linked to the governed standard, so it has no Standardized Qty or variance.</p>
-        <Field label="Equipment Name" required><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus /></Field>
+        {f.other ? (
+          <div className="field">
+            <Field label="Equipment Name" required hint="Not in Equipment Specs, so it has no specification.">
+              <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus />
+            </Field>
+            <button type="button" className="btn btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setF((x) => ({ ...x, name: '', other: '' }))}>Choose from Equipment Specs</button>
+          </div>
+        ) : (
+          <SpecPicker label="Equipment Name" required hint="From Equipment Specs. Choose Other if it is not listed." specId={f.specId}
+            onChange={(p) => { setF((x) => ({ ...x, specId: p?.id ?? '', name: p?.name ?? '' })); setErr(undefined) }}
+            onOther={(typed) => { setF((x) => ({ ...x, specId: '', name: typed, other: 'yes' })); setErr(undefined) }} />
+        )}
         <Field label="Equipment Type"><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>
@@ -604,7 +632,7 @@ export function SpecsDrawer({ line, onClose, onEdit, onDeactivate }: {
   const v = (s: string | number | undefined) => (s === undefined || s === '' ? '—' : String(s))
 
   return (
-    <Drawer open={!!line} title={line ? `Specs & MEP — ${line.name}` : 'Specs & MEP'} icon={<Wrench />} onClose={onClose} footer={<>
+    <Drawer wide open={!!line} title={line ? `Specs & MEP — ${line.name}` : 'Specs & MEP'} icon={<Wrench />} onClose={onClose} footer={<>
       {line && !line.refId && !line.isRemoved && <>
         <button className="btn btn-danger-ghost" onClick={() => onDeactivate(line)} style={{ marginRight: 'auto' }}><Ban /> Deactivate Line</button>
         <button className="btn" onClick={() => onEdit(line)}><Pencil /> Edit Line</button>
@@ -646,10 +674,41 @@ export function SpecsDrawer({ line, onClose, onEdit, onDeactivate }: {
               <div className="full"><Detail k="Notes" v={v(mep.notes)} /></div>
             </dl>
           )}
+          <h3 className="section-title" style={{ marginTop: 20 }}>Technical Specification</h3>
+          <LineSpec key={line.id} line={line} />
         </>
       )}
     </Drawer>
   )
+}
+
+/** The Equipment Specs entry of a line: its own for a manual line, its reference equipment's for a governed one. */
+function LineSpec({ line }: { line: EquipmentLine }) {
+  const [state, setState] = useState<{ spec?: EquipmentSpec; items: SpecItem[] }>()
+  const [err, setErr] = useState<string>()
+  const { specId, refId } = line
+  useEffect(() => {
+    let alive = true
+    const load = async () => {
+      const id = await getLineSpecId({ specId, refId })
+      if (!id) return { items: [] }
+      const [spec, items] = await Promise.all([getSpec(id), listSpecItems(id)])
+      return { spec, items }
+    }
+    load().then((s) => { if (alive) setState(s) }).catch((e) => { if (alive) setErr(errText(e)) })
+    return () => { alive = false }
+  }, [specId, refId])
+
+  if (err) return <div className="form-error" role="alert">{err}</div>
+  if (!state) return <div className="dropdown-empty">Loading specification…</div>
+  if (!state.spec) {
+    return (
+      <div className="readiness-note" style={{ padding: 0 }}>
+        No specification linked. {refId ? 'Set it in Department Equipment Reference.' : 'Edit the line and choose the equipment from Equipment Specs.'}
+      </div>
+    )
+  }
+  return <><SpecAbout spec={state.spec} /><SpecRequirements items={state.items} /></>
 }
 
 function Detail({ k, v }: { k: string; v: string }) {

@@ -46,6 +46,10 @@ export async function listSpecs(): Promise<EquipmentSpec[]> {
   return rows.map((x) => toSpec(x as unknown as Row))
 }
 
+export async function getSpec(id: string): Promise<EquipmentSpec> {
+  return toSpec(unwrap(await Tnd_equipmentspecsService.get(id), 'Load specification') as unknown as Row)
+}
+
 function toSpec(r: Row): EquipmentSpec {
   return {
     id: str(r, 'tnd_equipmentspecid'), name: str(r, 'tnd_name'), packages: (str(r, 'tnd_package') || NO_PACKAGE).split('/').map((s) => s.trim()).filter(Boolean),
@@ -74,7 +78,7 @@ export async function saveSpec(id: string | undefined, i: SpecInput): Promise<Eq
   }
   if (id) unwrap(await Tnd_equipmentspecsService.update(id, asRec(rec)), 'Save specification')
   else id = unwrap(await Tnd_equipmentspecsService.create(asRec({ ...rec, tnd_itemcount: 0, tnd_mandatorycount: 0 })), 'Save specification').tnd_equipmentspecid
-  return toSpec(unwrap(await Tnd_equipmentspecsService.get(id), 'Reload specification') as unknown as Row)
+  return getSpec(id)
 }
 
 export type SpecItemInput = Omit<SpecItem, 'id' | 'sortOrder'>

@@ -6,11 +6,12 @@ import { BASIS, Essentiality, QuantityBasis, label } from '../data/choices'
 import {
   DUPLICATE_MSG, assetName, createReference, listAllReferences, listAssets, updateReference, type Asset, type ReferenceInput,
 } from '../data/reference'
-import { EMPTY_MEP, getMepRecord, saveMep, type Mep, type Reference } from '../data/workspace'
+import { EMPTY_MEP, getMepRecord, mepError, saveMep, type Mep, type Reference } from '../data/workspace'
 import type { DepartmentMaster } from '../data/types'
 import { Drawer, EmptyState, StatusPill } from '../components/ui'
 import { ChoiceSelect, Field } from '../components/form'
 import { MepFields } from '../components/MepFields'
+import { SpecPicker } from '../components/SpecPicker'
 import { useToast } from '../components/hooks'
 
 const ALL = 'all'
@@ -169,6 +170,7 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
   const [f, setF] = useState(() => ({
     dept: reference?.departmentId ?? defaultDept,
     asset: reference?.equipmentId ?? '',
+    spec: reference?.specId ?? '',
     ess: reference?.essentiality != null ? String(reference.essentiality) : '932100000',
     basis: reference?.quantityBasis != null ? String(reference.quantityBasis) : String(BASIS.PerBed),
     qty: reference ? String(reference.standardQty) : '1',
@@ -210,12 +212,12 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
     if (!f.dept) { setErr('Select the department'); return }
     const qty = Number(f.qty)
     if (f.qty.trim() === '' || !(qty > 0)) { setErr('Standard Quantity must be more than 0'); return }
-    const dp = mep?.value.dataPoints
-    if (dp != null && !(Number.isInteger(dp) && dp >= 0)) { setErr('Data Points must be a whole number, 0 or more'); return }
+    const bad = mep && mepError(mep.value)
+    if (bad) { setErr(bad); return }
     setBusy(true)
     try {
       await onSave({
-        departmentId: f.dept, equipmentId: asset.id, name: assetName(asset),
+        departmentId: f.dept, equipmentId: asset.id, specId: f.spec || undefined, name: assetName(asset),
         essentiality: f.ess ? Number(f.ess) : undefined, quantityBasis: f.basis ? Number(f.basis) : undefined,
         standardQty: qty, brand: f.brand, model: f.model,
       }, mepChanged ? mep!.value : undefined)
@@ -245,6 +247,7 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, assets, onClose,
             {assets.map((a) => <option key={a.id} value={a.id}>{assetName(a)}{a.equipmentName ? ` — ${a.code}` : ''}</option>)}
           </select>
         </Field>
+        <SpecPicker label="Specification" hint="Optional. Shows this equipment's technical specification in every project that uses it." specId={f.spec} onChange={(s) => set('spec', s?.id ?? '')} />
         <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>

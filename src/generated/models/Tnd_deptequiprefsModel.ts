@@ -36,6 +36,7 @@ export interface Tnd_deptequiprefsBase {
   "tnd_Department@odata.bind": string;
   tnd_deptequiprefid: string;
   "tnd_Equipment@odata.bind": string;
+  "tnd_EquipmentSpec@odata.bind"?: string;
   tnd_essentiality?: Tnd_deptequiprefstnd_essentiality;
   tnd_model?: string;
   tnd_name: string;
@@ -63,6 +64,7 @@ export interface Tnd_deptequiprefs extends Tnd_deptequiprefsBase {
   statuscodename?: string;
   tnd_departmentname?: string;
   tnd_equipmentname?: string;
+  tnd_equipmentspecname?: string;
   tnd_essentialityname?: string;
   tnd_quantitybasisname?: string;
   versionnumber?: number;
@@ -84,4 +86,6 @@ export interface Tnd_deptequiprefs extends Tnd_deptequiprefsBase {
   _tnd_department_value?: string;
   tnd_equipment?: object;
   _tnd_equipment_value?: string;
+  tnd_equipmentspec?: object;
+  _tnd_equipmentspec_value?: string;
 }

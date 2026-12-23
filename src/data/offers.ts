@@ -1,7 +1,7 @@
 // Offers & Evaluation: FR-11 (#84140) submit offer, FR-12a (#84763) mandatory gate, FR-12b (#81277) full evaluation & ranking.
 import { getContext } from '@microsoft/power-apps/app'
 import {
-  BusinessunitsService, RolesService, SystemusersService, Tnd_evaluationcriterionsService, Tnd_offerevaluationscoresService, Tnd_offerevaluationsService, Tnd_offersService,
+  RolesService, SystemusersService, Tnd_evaluationcriterionsService, Tnd_offerevaluationscoresService, Tnd_offerevaluationsService, Tnd_offersService,
   Tnd_pricemastersService,
 } from '../generated'
 import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice } from './choices'
@@ -173,14 +173,6 @@ export interface OfferInput {
 }
 
 export const MAX_OFFER_FILE_BYTES = 10 * 1024 * 1024
-
-export interface BusinessUnitRef { id: string; name: string }
-
-/** Active business units, for the unit a CAPEX replacement offer is for. */
-export async function listBusinessUnits(): Promise<BusinessUnitRef[]> {
-  const rows = unwrap(await BusinessunitsService.getAll({ select: ['businessunitid', 'name'], filter: 'isdisabled eq false', orderBy: ['name asc'] }), 'Load business units')
-  return rows.map((x) => { const r = x as unknown as Row; return { id: str(r, 'businessunitid'), name: str(r, 'name') } })
-}
 
 export const REQUIRED_OFFER_MSG = 'Enter Supplier, Currency, Quantity Ordered, Offer Unit Price, Offer Date and Offer Reference to continue'
 

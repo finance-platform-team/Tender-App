@@ -5,8 +5,11 @@ export interface Project {
   id: string
   name: string
   code: string
+  /** Name of the project's Business Unit; the typed name on projects set up before it was picked from the list. */
   hospital: string
-  country?: number
+  businessUnitId?: string
+  /** Region of the Business Unit; the stored Country on projects without one. */
+  country: string
   projectType?: number
   budgetCurrency?: number
   creationDate?: string // YYYY-MM-DD
@@ -17,6 +20,9 @@ export interface Project {
   /** Set when the project is marked Done: Budget only uses prices approved up to this moment (ISO date-time). */
   priceLockDate?: string
 }
+
+/** A Business Unit and the region it belongs to (EGY, KSA…). */
+export interface BusinessUnitRef { id: string; name: string; region: string }
 
 export interface DepartmentMaster { id: string; name: string }
 
@@ -47,6 +53,7 @@ export interface EquipmentLine {
   name: string
   refId?: string // DepartmentEquipmentReference; empty for a manual line
   equipmentId?: string // Assets
+  specId?: string // Equipment Specs; set on a manual line picked from that list
   equipmentType?: number
   quantityBasis?: number
   factor: number

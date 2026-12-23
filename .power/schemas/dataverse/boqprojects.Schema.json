@@ -290,14 +290,14 @@
         },
         "tnd_approvalstatus": {
           "type": "string",
-          "title": "Approval Status",
+          "title": "Status",
           "x-ms-dataverse-attribute": "tnd_approvalstatus",
           "x-ms-dataverse-type": "PicklistType",
           "x-ms-schema-name": "tnd_ApprovalStatus",
           "enum": [
-            "Draft",
+            "Pending",
             "Pending Approval",
-            "Approved for BOQ Planning",
+            "Done",
             "Returned for Revision"
           ],
           "x-ms-enum-values": [
@@ -371,6 +371,22 @@
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "tnd_budgetcurrencyName",
           "x-ms-read-only": true
+        },
+        "tnd_businessunit": {
+          "type": "string",
+          "title": "Business Unit",
+          "x-ms-dataverse-attribute": "tnd_businessunit",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "tnd_BusinessUnit"
+        },
+        "tnd_businessunitname": {
+          "type": "string",
+          "title": "tnd_businessunitname",
+          "x-ms-dataverse-attribute": "tnd_businessunitname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "tnd_BusinessUnitName",
+          "x-ms-read-only": true,
+          "maxLength": 160
         },
         "tnd_country": {
           "type": "string",

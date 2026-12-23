@@ -42,6 +42,7 @@ export interface Reference {
   departmentId: string
   name: string
   equipmentId?: string
+  specId?: string // Equipment Specs
   quantityBasis?: number
   standardQty: number
   essentiality?: number
@@ -56,12 +57,19 @@ export function toReference(r: Row): Reference {
     departmentId: lookup(r, 'tnd_department') ?? '',
     name: str(r, 'tnd_name') || str(r, 'tnd_equipmentname'),
     equipmentId: lookup(r, 'tnd_equipment'),
+    specId: lookup(r, 'tnd_equipmentspec'),
     quantityBasis: toChoice(r.tnd_quantitybasis),
     standardQty: r.tnd_standardqty == null ? 1 : Number(r.tnd_standardqty),
     essentiality: toChoice(r.tnd_essentiality),
     brand: str(r, 'tnd_brand'),
     model: str(r, 'tnd_model'),
   }
+}
+
+/** The specification of an equipment line: its own, else the one set on its reference equipment. */
+export async function getLineSpecId(line: { specId?: string; refId?: string }): Promise<string | undefined> {
+  if (line.specId || !line.refId) return line.specId
+  return toReference(unwrap(await Tnd_deptequiprefsService.get(line.refId), 'Load reference equipment') as unknown as Row).specId
 }
 
 /** Governed standard for one master department (shared across projects, SRS §6.1 correction). */
@@ -91,6 +99,12 @@ function toMep(r: Row): Mep {
 export const EMPTY_MEP: Mep = {
   powerSupply: '', powerConsumption: '', dataPoints: undefined, hotWater: '', coldWater: '', treatmentWater: '',
   o2: '', medicalAir: '', scavenging: '', drain: '', notes: '',
+}
+
+/** What stops these requirements from being saved, if anything. */
+export function mepError(m: Mep): string | undefined {
+  if (m.dataPoints != null && !(Number.isInteger(m.dataPoints) && m.dataPoints >= 0)) return 'Data Points must be a whole number, 0 or more'
+  if (m.powerConsumption.trim().startsWith('-')) return 'Power Consumption must be 0 or more'
 }
 
 const mepIsEmpty = (m: Mep) => m.dataPoints == null && Object.entries(m).every(([k, v]) => k === 'dataPoints' || !String(v ?? '').trim())
@@ -279,6 +293,8 @@ export async function addLineFromReference(room: Room, ref: Reference): Promise<
 }
 
 export interface ManualLineInput {
+  /** The Equipment Specs entry it was picked from; empty when the name was typed. */
+  specId?: string
   name: string; equipmentType?: number; quantityBasis?: number; factor: number; essentiality?: number; brand: string; model: string
 }
 
@@ -290,12 +306,13 @@ export async function addManualLine(room: Room, i: ManualLineInput): Promise<Equ
     tnd_standardizedqty: 0, tnd_requiredqty: qty, tnd_isremoved: false,
     tnd_brand: i.brand.trim() || undefined, tnd_model: i.model.trim() || undefined,
   }
+  if (i.specId) rec['tnd_EquipmentSpec@odata.bind'] = bind('tnd_equipmentspecs', i.specId)
   if (i.equipmentType != null) rec.tnd_equipmenttype = i.equipmentType
   if (i.quantityBasis != null) rec.tnd_quantitybasis = i.quantityBasis
   if (i.essentiality != null) rec.tnd_essentiality = i.essentiality
   const r = unwrap(await Tnd_roomequipmentlinesService.create(asRec(rec)), `Add ${i.name}`)
   return {
-    id: r.tnd_roomequipmentlineid, roomId: room.id, name: i.name.trim(), equipmentType: i.equipmentType, quantityBasis: i.quantityBasis,
+    id: r.tnd_roomequipmentlineid, roomId: room.id, name: i.name.trim(), specId: i.specId, equipmentType: i.equipmentType, quantityBasis: i.quantityBasis,
     factor: i.factor, essentiality: i.essentiality, brand: i.brand.trim(), model: i.model.trim(),
     standardizedQty: 0, requiredQty: qty, isRemoved: false,
   }
@@ -314,9 +331,10 @@ export async function updateManualLine(line: EquipmentLine, room: Room, i: Manua
     tnd_brand: i.brand.trim() || null, tnd_model: i.model.trim() || null,
     tnd_equipmenttype: i.equipmentType ?? null, tnd_quantitybasis: i.quantityBasis ?? null, tnd_essentiality: i.essentiality ?? null,
   }
+  if (i.specId !== line.specId) rec['tnd_EquipmentSpec@odata.bind'] = i.specId ? bind('tnd_equipmentspecs', i.specId) : null
   unwrap(await Tnd_roomequipmentlinesService.update(line.id, asRec(rec)), `Save ${i.name}`)
   return {
-    ...line, name: i.name.trim(), equipmentType: i.equipmentType, quantityBasis: i.quantityBasis, factor: i.factor,
+    ...line, name: i.name.trim(), specId: i.specId, equipmentType: i.equipmentType, quantityBasis: i.quantityBasis, factor: i.factor,
     essentiality: i.essentiality, brand: i.brand.trim(), model: i.model.trim(), requiredQty,
   }
 }

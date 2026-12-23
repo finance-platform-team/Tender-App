@@ -11,6 +11,7 @@ import { copyDepartment } from '../../data/writes'
 import type { PageId } from '../../screens'
 import { EmptyState, StatusPill } from '../../components/ui'
 import { useConfirm, useToast } from '../../components/hooks'
+import { compareFloors } from '../../data/floors'
 import { DepartmentDrawer, ManualLineDrawer, RoomDrawer, SpecsDrawer, StandardDrawer } from './drawers'
 
 type Sel = { kind: 'dept'; id: string } | { kind: 'room'; id: string }
@@ -47,7 +48,7 @@ export function ProjectWorkspace({ onNavigate }: { onNavigate: (p: PageId) => vo
   const inactiveNow = inactive?.projectId === projectId ? inactive : undefined
   const inactiveCount = (inactiveNow?.departments.length ?? 0) + (inactiveNow?.rooms.length ?? 0)
 
-  const depts = useMemo(() => [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || a.floor.localeCompare(b.floor)), [tree.departments])
+  const depts = useMemo(() => [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || compareFloors(a.floor, b.floor)), [tree.departments])
   const roomsByDept = useMemo(() => {
     const m = new Map<string, Room[]>()
     for (const r of [...tree.rooms].sort((a, b) => a.roomMark.localeCompare(b.roomMark, undefined, { numeric: true }))) {

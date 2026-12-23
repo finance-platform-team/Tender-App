@@ -5,9 +5,10 @@ import {
   ArrowLeftRight, ArrowRight, Check, CircleCheck, CircleDashed, FolderOpen, RefreshCw, Search, File as FileIcon, FileImage, FilePlus, FileSpreadsheet, FileStack, FileText, FolderPlus, Hospital, PenTool, Plus, Save, Upload, X,
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
-import { APPROVAL, ApprovalStatus, Country, Currency, ProjectType, approvalLabel, isDone, label } from '../data/choices'
+import { APPROVAL, ApprovalStatus, Currency, ProjectType, approvalLabel, isDone, label } from '../data/choices'
 import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, today, type CreationMode } from '../data/writes'
-import type { Project, SourceFile } from '../data/types'
+import { listBusinessUnits } from '../data/repo'
+import type { BusinessUnitRef, Project, SourceFile } from '../data/types'
 import { fetchStoredFile, previewKind, saveStoredFile, type StoredFile } from '../data/files'
 import { preloadPdfJs } from '../data/pdfjs'
 import type { PageId } from '../screens'
@@ -80,20 +81,47 @@ const MODES: { id: CreationMode; label: string; hint: string }[] = [
 
 interface CreateProps { open: boolean; projects: Project[]; onClose: () => void; onCreated: () => void }
 
+/** Business units that belong to a region; the rest are organisational groupings, not places with a hospital. */
+function useHospitals() {
+  const [units, setUnits] = useState<BusinessUnitRef[]>()
+  const [error, setError] = useState<string>()
+  useEffect(() => {
+    let alive = true
+    listBusinessUnits().then((u) => { if (alive) setUnits(u.filter((x) => x.region)) }).catch((e) => { if (alive) setError((e as Error).message) })
+    return () => { alive = false }
+  }, [])
+  return { units, error }
+}
+
+/** Hospital from the Business Units list. `typed` is the name of a project set up before the list; it stays until a unit is picked. */
+function HospitalField({ value, onChange, typed }: { value: string; onChange: (u: BusinessUnitRef | undefined) => void; typed?: string }) {
+  const { units, error } = useHospitals()
+  const region = units?.find((u) => u.id === value)?.region
+  return (
+    <Field label="Hospital" required hint={error ?? (region ? `Region: ${region}` : typed ? 'Typed earlier. Pick the Business Unit to link it.' : 'From the Business Units list')}>
+      <select className="input" value={value} onChange={(e) => onChange(units?.find((u) => u.id === e.target.value))} disabled={!units}>
+        <option value="">{!units && !error ? 'Loading…' : typed || 'Select a business unit…'}</option>
+        {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
+      </select>
+    </Field>
+  )
+}
+
 function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps) {
   const { setProjects, selectProject } = useProjects()
-  const blank = () => ({ mode: 'blank' as CreationMode, name: '', hospital: '', country: '', projectType: '', currency: String(DEFAULT_CURRENCY), revision: '', baselineId: '' })
+  const blank = () => ({ mode: 'blank' as CreationMode, name: '', projectType: '', currency: String(DEFAULT_CURRENCY), revision: '', baselineId: '' })
   const [f, setF] = useState(blank)
+  const [unit, setUnit] = useState<BusinessUnitRef>()
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState<string>()
   const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
-  const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
+  const close = () => { if (busy) return; setF(blank()); setUnit(undefined); setErr(undefined); onClose() }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const name = f.name.trim()
     // AC-03: required fields
-    if (!name || !f.hospital.trim()) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
+    if (!name || !unit) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
     // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
     if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
     if (f.mode === 'baseline' && !f.baselineId) { setErr('Select the Source Baseline project to copy'); return }
@@ -101,8 +129,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     setBusy('Creating project…')
     try {
       const created = await createProject({
-        mode: f.mode, name, hospital: f.hospital, creationDate: today(), // set by the system, not editable
-        country: f.country ? Number(f.country) : undefined,
+        mode: f.mode, name, businessUnit: unit, creationDate: today(), // set by the system, not editable
         projectType: f.projectType ? Number(f.projectType) : undefined,
         budgetCurrency: f.currency ? Number(f.currency) : undefined,
         designRevision: f.revision,
@@ -111,6 +138,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
       setProjects((list) => [...list, created].sort((a, b) => a.name.localeCompare(b.name)))
       selectProject(created.id) // AC-01: navigate to the new project
       setF(blank())
+      setUnit(undefined)
       onCreated()
     } catch (ex) {
       const msg = (ex as Error).message
@@ -153,28 +181,23 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
         <Field label="Project Name" required>
           <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus />
         </Field>
-        <Field label="Hospital" required>
-          <input className="input" value={f.hospital} onChange={(e) => set('hospital', e.target.value)} maxLength={200} />
-        </Field>
+        <HospitalField value={unit?.id ?? ''} onChange={(u) => { setUnit(u); setErr(undefined) }} />
         <div className="form-row">
-          <Field label="Country">
-            <Select value={f.country} onChange={(v) => set('country', v)} map={Country} />
-          </Field>
           <Field label="Project Type">
             <Select value={f.projectType} onChange={(v) => set('projectType', v)} map={ProjectType} />
           </Field>
-        </div>
-        <div className="form-row">
           <Field label="Budget Currency">
             <Select value={f.currency} onChange={(v) => set('currency', v)} map={Currency} />
           </Field>
+        </div>
+        <div className="form-row">
           <Field label="Creation Date" hint="Set automatically to the day the project is created">
             <input className="input" type="date" value={today()} readOnly aria-readonly="true" tabIndex={-1} />
           </Field>
+          <Field label="Design Revision" hint="The approved design revision this BOQ is planned from. You can set it later in Project Setup.">
+            <input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R01"' maxLength={50} />
+          </Field>
         </div>
-        <Field label="Design Revision" hint="The approved design revision this BOQ is planned from. You can set it later in Project Setup.">
-          <input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R01"' maxLength={50} />
-        </Field>
         {err && <ScrollIntoView key={err}><div className="form-error" role="alert">{err}</div></ScrollIntoView>}
       </form>
     </Drawer>
@@ -193,10 +216,10 @@ function ScrollIntoView({ children }: { children: ReactNode }) {
 function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavigate: (p: PageId) => void; toast: (t: string) => void }) {
   const { setProjects } = useProjects()
   const init = () => ({
-    hospital: project.hospital, country: project.country?.toString() ?? '',
     revision: project.designRevision, approval: String(isDone(project.approvalStatus) ? APPROVAL.Done : APPROVAL.Pending),
   })
   const [f, setF] = useState(init)
+  const [unit, setUnit] = useState<BusinessUnitRef>() // picked now, not saved yet
   const [saved, setSaved] = useState(true)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string>()
@@ -204,18 +227,17 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!f.hospital.trim()) { setErr('Enter the Hospital to continue'); return }
+    if (!unit && !project.hospital) { setErr('Select the Hospital to continue'); return }
     setBusy(true)
     try {
       const input = {
-        hospital: f.hospital, designRevision: f.revision,
-        country: f.country ? Number(f.country) : undefined,
+        businessUnit: unit, designRevision: f.revision,
         approvalStatus: f.approval ? Number(f.approval) : undefined,
       }
       const { priceLockDate } = await saveProjectSetup(project.id, input, project)
       setProjects((list) => list.map((p) => (p.id === project.id ? {
-        ...p, hospital: input.hospital.trim(), designRevision: input.designRevision.trim(),
-        country: input.country, approvalStatus: input.approvalStatus, priceLockDate,
+        ...p, ...(unit && { hospital: unit.name, businessUnitId: unit.id, country: unit.region }), designRevision: input.designRevision.trim(),
+        approvalStatus: input.approvalStatus, priceLockDate,
       } : p)))
       setSaved(true)
       toast(priceLockDate && !project.priceLockDate ? 'Project setup saved · Budget prices are now frozen'
@@ -242,18 +264,19 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         <StatusPill tone={approvalTone(project.approvalStatus)}>{approvalLabel(project.approvalStatus)}</StatusPill>
       </div>
       <SetupChecklist steps={[
-        { label: 'Hospital', done: !!project.hospital },
-        { label: 'Country', done: project.country != null },
+        { label: 'Hospital', done: !!project.businessUnitId },
         { label: 'Design revision', done: !!project.designRevision },
         { label: 'Status Done', done: isDone(project.approvalStatus) },
       ]} />
       <form className="form-grid card-body" onSubmit={save} noValidate>
-        <div className="form-row three">
+        <div className="form-row">
           <Field label="Project Code" hint="Assigned automatically"><input className="input" value={project.code || 'Assigned on save'} readOnly aria-readonly="true" tabIndex={-1} /></Field>
-          <Field label="Hospital" required><input className="input" value={f.hospital} onChange={(e) => set('hospital', e.target.value)} maxLength={200} /></Field>
-          <Field label="Country"><Select value={f.country} onChange={(v) => set('country', v)} map={Country} /></Field>
+          <HospitalField
+            value={unit?.id ?? project.businessUnitId ?? ''} typed={project.businessUnitId ? undefined : project.hospital}
+            onChange={(u) => { setUnit(u); setSaved(false); setErr(undefined) }}
+          />
         </div>
-        <div className="form-row three">
+        <div className="form-row">
           <Field label="Design Revision" hint={f.revision ? 'The approved design revision' : 'Not set yet — enter the approved revision'}><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R02"' maxLength={50} /></Field>
           <Field label="Status" hint={f.approval === String(APPROVAL.Done) ? 'Done freezes this project’s Budget prices on save' : 'Pending: Budget follows the latest approved prices'}>
             <select className="input" value={f.approval} onChange={(e) => set('approval', e.target.value)}>
@@ -288,7 +311,7 @@ function AllProjects({ toast }: { toast: (t: string) => void }) {
   const needle = q.trim().toLowerCase()
   const list = projects
     .filter((p) => filter === 'all' || (filter === 'done') === isDone(p.approvalStatus))
-    .filter((p) => !needle || [p.name, p.code, p.hospital, label(Country, p.country)].some((s) => s.toLowerCase().includes(needle)))
+    .filter((p) => !needle || [p.name, p.code, p.hospital, p.country].some((s) => s.toLowerCase().includes(needle)))
 
   const pick = (id: string, name: string) => {
     if (id !== project?.id) { selectProject(id); toast(`Switched to ${name}`) }
@@ -341,7 +364,7 @@ function AllProjects({ toast }: { toast: (t: string) => void }) {
                       <span className="switcher-avatar" aria-hidden="true">{p.name.trim().slice(0, 2).toUpperCase()}</span>
                       <span className="switcher-name">
                         <b>{p.name}</b>
-                        <span className="cell-sub">{[p.code, p.hospital, label(Country, p.country)].filter(Boolean).join(' · ') || 'No details yet'}</span>
+                        <span className="cell-sub">{[p.code, p.hospital, p.country].filter(Boolean).join(' · ') || 'No details yet'}</span>
                       </span>
                       <StatusPill tone={approvalTone(p.approvalStatus)}>{approvalLabel(p.approvalStatus)}</StatusPill>
                       {on ? <span className="project-current"><Check /> Current</span> : <ArrowRight className="project-go" />}

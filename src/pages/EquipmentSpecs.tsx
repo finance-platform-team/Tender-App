@@ -2,17 +2,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ClipboardList, Download, Library, Package, PencilLine, Plus, Search } from 'lucide-react'
 import {
-  NO_PACKAGE, bySection, isMandatory, listSpecItems, listSpecs, nextRef, saveSpec, saveSpecItem, specSheet,
+  NO_PACKAGE, listSpecItems, listSpecs, nextRef, saveSpec, saveSpecItem, specSheet,
   type EquipmentSpec, type SpecInput, type SpecItem, type SpecItemInput,
 } from '../data/specs'
 import { buildXlsx, downloadBlob } from '../lib/xlsx'
-import { Drawer, EmptyState, StatusPill } from '../components/ui'
+import { Drawer, EmptyState } from '../components/ui'
+import { SpecAbout, SpecRequirements } from '../components/SpecRequirements'
 import { Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
 const ALL = 'all'
 const errText = (e: unknown) => (e as Error).message
-type ClassFilter = 'all' | 'mandatory' | 'other'
 
 export function EquipmentSpecs() {
   const [specs, setSpecs] = useState<EquipmentSpec[]>()
@@ -153,8 +153,7 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
   const [busy, setBusy] = useState(false)
   const [items, setItems] = useState<SpecItem[]>()
   const [err, setErr] = useState<string>()
-  const [cls, setCls] = useState<ClassFilter>('all')
-  const [q, setQ] = useState('')
+  const [itemsKey, setItemsKey] = useState(0)
   const id = spec?.id
 
   useEffect(() => {
@@ -163,12 +162,6 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
     listSpecItems(id).then((i) => { if (alive) setItems(i) }).catch((e) => { if (alive) setErr(errText(e)) })
     return () => { alive = false }
   }, [id])
-
-  const mandatory = (items ?? []).filter(isMandatory).length
-  const needle = q.trim().toLowerCase()
-  const rows = (items ?? [])
-    .filter((i) => cls === 'all' || isMandatory(i) === (cls === 'mandatory'))
-    .filter((i) => !needle || [i.name, i.description, i.range, i.section].some((t) => t.toLowerCase().includes(needle)))
 
   // Always the whole specification, whatever is filtered on screen.
   const exportSpec = () => {
@@ -199,7 +192,7 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
             const r = await saveSpecItem(spec!.id, item?.id, i, items ?? [])
             setItems(r.items)
             // A new requirement must not be hidden by a filter.
-            if (!item) { setCls('all'); setQ('') }
+            if (!item) setItemsKey((n) => n + 1)
             onItemSaved(spec!.id, r.counts, item ? `${i.name.trim()} updated` : `${i.name.trim()} added`)
             setForm(undefined)
           })} />
@@ -214,58 +207,11 @@ function SpecDrawer({ spec, open, packages, onClose, onSaveSpec, onItemSaved }: 
       <button className="btn" onClick={() => setForm('spec')}><PencilLine /> Edit Details</button>
       <button className="btn btn-primary" onClick={exportSpec} disabled={!items?.length}><Download /> Export to Excel</button>
     </>}>
-      {spec && (
-        <dl className="spec-about">
-          <dt>Device</dt><dd>{spec.deviceName || '—'}</dd>
-          <dt>Package</dt><dd>{spec.packages.join(' · ')}</dd>
-          {spec.boqNames.length > 0 && <><dt>BOQ equipment</dt><dd>{spec.boqNames.join(' · ')}</dd></>}
-          {spec.primaryUse && <><dt>Primary use</dt><dd>{spec.primaryUse}</dd></>}
-          {spec.overview && <><dt>Overview</dt><dd>{spec.overview}</dd></>}
-        </dl>
-      )}
+      {spec && <SpecAbout spec={spec} />}
       {err && <div className="form-error" role="alert">{err}</div>}
       {!items && !err && <div className="dropdown-empty">Loading specification…</div>}
       {items && (
-        <>
-          <div className="spec-tools">
-            <div className="segmented">
-              <button className={cls === 'all' ? 'on' : ''} onClick={() => setCls('all')}>All ({items.length})</button>
-              <button className={cls === 'mandatory' ? 'on' : ''} onClick={() => setCls('mandatory')}>Mandatory ({mandatory})</button>
-              <button className={cls === 'other' ? 'on' : ''} onClick={() => setCls('other')}>Optional ({items.length - mandatory})</button>
-            </div>
-            <label className="table-search">
-              <Search />
-              <input className="input" placeholder="Search requirements…" value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
-            <button className="btn" onClick={() => setForm('new-item')}><Plus /> Add Requirement</button>
-          </div>
-          {rows.length === 0 && <div className="dropdown-empty">{items.length ? 'No matching requirement' : 'No requirements yet'}</div>}
-          {rows.length > 0 && (
-            <div className="spec-table">
-              <table className="data static">
-                <thead><tr><th>Ref</th><th>Requirement</th><th>Classification</th><th>Minimum / Acceptable Range</th><th /></tr></thead>
-                {bySection(rows).map((g) => (
-                  <tbody key={g.items[0].id}>
-                    <tr className="spec-section"><th colSpan={5} scope="colgroup">{g.section || 'No section'}</th></tr>
-                    {g.items.map((i) => (
-                      <tr key={i.id}>
-                        <td className="nowrap mono">{i.ref || '—'}</td>
-                        <td>
-                          <div className="cell-name">{i.name}</div>
-                          {i.description && <div className="spec-desc">{i.description}</div>}
-                          {i.note && <div className="cell-sub">Tender note: {i.note}</div>}
-                        </td>
-                        <td><StatusPill tone={isMandatory(i) ? 'ok' : 'none'}>{i.classification}</StatusPill></td>
-                        <td className="spec-desc">{i.range || '—'}</td>
-                        <td className="r"><button className="btn btn-ghost" aria-label={`Edit ${i.name}`} onClick={() => setForm(i)}><PencilLine /> Edit</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                ))}
-              </table>
-            </div>
-          )}
-        </>
+        <SpecRequirements key={itemsKey} items={items} onAdd={() => setForm('new-item')} onEdit={setForm} />
       )}
     </Drawer>
   )

@@ -1,7 +1,7 @@
 // Read access to the Tender BOQ tables. Writes are added screen by screen.
 import type { IOperationResult } from '@microsoft/power-apps/data'
 import {
-  Cr603_chklst_departmentsesService, Tnd_boqprojectsService, Tnd_projectdepartmentsService,
+  BusinessunitsService, Cr603_chklst_departmentsesService, Tnd_boqprojectsService, Tnd_projectdepartmentsService,
   Tnd_roomequipmentlinesService, Tnd_roomsService, Tnd_sourcefilesService,
 } from '../generated'
 import type { Tnd_boqprojects } from '../generated/models/Tnd_boqprojectsModel'
@@ -10,8 +10,8 @@ import type { Tnd_rooms } from '../generated/models/Tnd_roomsModel'
 import type { Tnd_roomequipmentlines } from '../generated/models/Tnd_roomequipmentlinesModel'
 import type { Tnd_sourcefiles } from '../generated/models/Tnd_sourcefilesModel'
 import type { Cr603_chklst_departmentses } from '../generated/models/Cr603_chklst_departmentsesModel'
-import { toChoice } from './choices'
-import type { DepartmentMaster, EquipmentLine, Project, ProjectDepartment, ProjectTree, Room, SourceFile } from './types'
+import { Country, label, toChoice } from './choices'
+import type { BusinessUnitRef, DepartmentMaster, EquipmentLine, Project, ProjectDepartment, ProjectTree, Room, SourceFile } from './types'
 
 /** Returns data or throws a readable error. */
 export function unwrap<T>(r: IOperationResult<T>, what: string): T {
@@ -41,14 +41,15 @@ const anyOf = (field: string, ids: string[]) => ids.map((id) => `${field} eq ${i
 
 const ACTIVE = 'statecode eq 0'
 
-export function toProject(x: Tnd_boqprojects): Project {
+export function toProject(x: Tnd_boqprojects, regions?: Map<string, string>): Project {
   const r = x as unknown as Row
   return {
     id: x.tnd_boqprojectid,
     name: str(r, 'tnd_name'),
     code: str(r, 'tnd_projectcode'),
     hospital: str(r, 'tnd_hospital'),
-    country: toChoice(r.tnd_country),
+    businessUnitId: lookup(r, 'tnd_businessunit'),
+    country: regions?.get(lookup(r, 'tnd_businessunit') ?? '') || label(Country, toChoice(r.tnd_country)),
     projectType: toChoice(r.tnd_projecttype),
     budgetCurrency: toChoice(r.tnd_budgetcurrency),
     creationDate: day(r.tnd_creationdate),
@@ -91,6 +92,7 @@ function toLine(x: Tnd_roomequipmentlines): EquipmentLine {
     name: str(r, 'tnd_name'),
     refId: lookup(r, 'tnd_deptequipref'),
     equipmentId: lookup(r, 'tnd_equipment'),
+    specId: lookup(r, 'tnd_equipmentspec'),
     equipmentType: toChoice(r.tnd_equipmenttype),
     quantityBasis: toChoice(r.tnd_quantitybasis),
     factor: r.tnd_factor == null ? 1 : num(r, 'tnd_factor'),
@@ -115,8 +117,27 @@ function toSourceFile(x: Tnd_sourcefiles): SourceFile {
 }
 
 export async function listProjects(): Promise<Project[]> {
-  const rows = unwrap(await Tnd_boqprojectsService.getAll({ filter: ACTIVE, orderBy: ['tnd_name asc'] }), 'Load projects')
-  return rows.map(toProject)
+  const [res, units] = await Promise.all([
+    Tnd_boqprojectsService.getAll({ filter: ACTIVE, orderBy: ['tnd_name asc'] }),
+    // Only adds the region to each project, so the app still opens without it.
+    listBusinessUnits().catch((): BusinessUnitRef[] => []),
+  ])
+  const regions = new Map(units.map((u) => [u.id, u.region]))
+  return unwrap(res, 'Load projects').map((x) => toProject(x, regions))
+}
+
+/** Active business units, each with its region. */
+export async function listBusinessUnits(): Promise<BusinessUnitRef[]> {
+  const rows = unwrap(await BusinessunitsService.getAll({
+    select: ['businessunitid', 'name', '_cr603_region_value'], filter: 'isdisabled eq false', orderBy: ['name asc'],
+  }), 'Load business units')
+  return rows.map((x) => {
+    const r = x as unknown as Row
+    return {
+      id: str(r, 'businessunitid'), name: str(r, 'name'),
+      region: str(r, 'cr603_regionname') || str(r, '_cr603_region_value@OData.Community.Display.V1.FormattedValue'),
+    }
+  })
 }
 
 /** cr603_systemtag value marking the departments this app plans against. */

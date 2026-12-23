@@ -1,6 +1,7 @@
 // FR-13 (#84141): BOQ reports built from the live project tree, so preview and export always match current state.
 import { deptTitle, type Project, type ProjectTree } from './types'
 import type { Budget } from './budget'
+import { compareFloors } from './floors'
 import { mepForLine, type Mep } from './workspace'
 import { approvalLabel, Currency, EquipmentType, Essentiality, QuantityBasis, label } from './choices'
 import type { Cell, Sheet } from '../lib/xlsx'
@@ -29,7 +30,7 @@ function placed(tree: ProjectTree) {
   const linesByRoom = new Map<string, ProjectTree['lines']>()
   for (const l of tree.lines) if (!l.isRemoved) linesByRoom.set(l.roomId, [...(linesByRoom.get(l.roomId) ?? []), l])
   const out = []
-  for (const d of [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || a.floor.localeCompare(b.floor))) {
+  for (const d of [...tree.departments].sort((a, b) => deptTitle(a).localeCompare(deptTitle(b)) || compareFloors(a.floor, b.floor))) {
     for (const r of [...(roomsByDept.get(d.id) ?? [])].sort((a, b) => a.roomMark.localeCompare(b.roomMark))) {
       for (const l of linesByRoom.get(r.id) ?? []) out.push({ d, r, l })
     }

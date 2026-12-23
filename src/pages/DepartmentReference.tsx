@@ -261,7 +261,7 @@ function ReferenceDrawer({ open, reference, defaultDept, depts, onClose, onSave,
         </Field>
         <SpecPicker label="Equipment Name" required={mustPick} specId={f.spec} onChange={(s) => { setSpec(s); set('spec', s?.id ?? '') }}
           hint={mustPick ? 'From Equipment Specs, the master list.' : `Now “${reference!.name}”. Pick it from Equipment Specs to show its specification in every project.`}
-          canAddItem onOther={onAddSpec} otherLabel="Add with a specification" />
+          onAddSpec={onAddSpec} />
         <Field label="Essentiality"><ChoiceSelect value={f.ess} onChange={(v) => set('ess', v)} map={Essentiality} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>

@@ -520,14 +520,17 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   open: boolean; room?: Room; line?: EquipmentLine; onClose: () => void; onSave: (i: ManualLineInput, mep?: Mep) => Promise<void>
 }) {
   const blank = () => line ? {
-    specId: line.specId ?? '', other: line.specId ? '' : 'yes', name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
+    specId: line.specId ?? '', name: line.name, type: line.equipmentType?.toString() ?? '', basis: line.quantityBasis?.toString() ?? '',
     factor: String(line.factor), ess: line.essentiality?.toString() ?? '', brand: line.brand ?? '', model: line.model ?? '',
-  } : { specId: '', other: '', name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' }
+  } : { specId: '', name: '', type: '', basis: '932100000', factor: '1', ess: '', brand: '', model: '' }
   const [f, setF] = useState(blank)
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
   const set = (k: keyof ReturnType<typeof blank>, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
   const close = () => { if (busy) return; setF(blank()); setErr(undefined); onClose() }
+
+  // The name of a line added before equipment was picked from Equipment Specs; it stays until one is picked.
+  const typedName = line && !line.specId ? line.name : ''
 
   // The MEP entered here belongs to this line and replaces the one saved for its equipment.
   const lineId = line?.id
@@ -549,7 +552,7 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const factor = Number(f.factor)
-    if (!f.name.trim()) { setErr(f.other ? 'Enter the equipment name' : 'Choose the equipment, or Other to type its name'); return }
+    if (!f.name.trim()) { setErr('Choose the equipment from Equipment Specs'); return }
     if (!(factor >= 0)) { setErr('Quantity must be 0 or more'); return }
     const bad = mepError(mep.value)
     if (bad) { setErr(bad); return }
@@ -572,18 +575,9 @@ export function ManualLineDrawer({ open, room, line, onClose, onSave }: {
     </>}>
       <form id="manual-form" className="form-grid" onSubmit={submit} noValidate>
         <p className="page-sub" style={{ margin: 0 }}>A manual line is not linked to the governed standard, so it has no Standardized Qty or variance.</p>
-        {f.other ? (
-          <div className="field">
-            <Field label="Equipment Name" required hint="Not in Equipment Specs, so it has no specification.">
-              <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus />
-            </Field>
-            <button type="button" className="btn btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setF((x) => ({ ...x, name: '', other: '' }))}>Choose from Equipment Specs</button>
-          </div>
-        ) : (
-          <SpecPicker label="Equipment Name" required hint="From Equipment Specs. Choose Other if it is not listed." specId={f.specId}
-            onChange={(p) => { setF((x) => ({ ...x, specId: p?.id ?? '', name: p?.name ?? '' })); setErr(undefined) }}
-            onOther={(typed) => { setF((x) => ({ ...x, specId: '', name: typed, other: 'yes' })); setErr(undefined) }} />
-        )}
+        <SpecPicker label="Equipment Name" required={!typedName} specId={f.specId}
+          hint={typedName ? `Now “${typedName}”, typed earlier. Pick it from Equipment Specs to link it.` : 'From Equipment Specs, the master list.'}
+          onChange={(p) => { setF((x) => ({ ...x, specId: p?.id ?? '', name: p?.name ?? typedName })); setErr(undefined) }} />
         <Field label="Equipment Type"><ChoiceSelect value={f.type} onChange={(v) => set('type', v)} map={EquipmentType} /></Field>
         <div className="form-row">
           <Field label="Quantity Basis"><ChoiceSelect value={f.basis} onChange={(v) => set('basis', v)} map={QuantityBasis} /></Field>

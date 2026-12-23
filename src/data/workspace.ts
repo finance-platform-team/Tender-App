@@ -305,7 +305,7 @@ export async function addLineFromReference(room: Room, ref: Reference): Promise<
 }
 
 export interface ManualLineInput {
-  /** The Equipment Specs entry it was picked from; empty when the name was typed. */
+  /** The Equipment Specs entry it was picked from; empty only on earlier lines with a typed name. */
   specId?: string
   name: string; equipmentType?: number; quantityBasis?: number; factor: number; essentiality?: number; brand: string; model: string
 }

@@ -80,9 +80,9 @@ export interface SpecInput {
 export const DUPLICATE_SPEC_MSG = 'Equipment with this name already exists in Equipment Specs'
 export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** Adds a simple item, such as a chair, that needs no technical specification. */
-export const addSimpleItem = (name: string) =>
-  saveSpec(undefined, { name, package: '', deviceName: '', primaryUse: '', overview: '', boqNames: '', noSpecNeeded: true })
+/** Adds equipment by name only: a simple item such as a chair, or equipment whose specification is written later. */
+export const addByName = (name: string, noSpecNeeded: boolean) =>
+  saveSpec(undefined, { name, package: '', deviceName: '', primaryUse: '', overview: '', boqNames: '', noSpecNeeded })
 
 /** Creates the specification, or updates it when an id is given. */
 export async function saveSpec(id: string | undefined, i: SpecInput): Promise<EquipmentSpec> {

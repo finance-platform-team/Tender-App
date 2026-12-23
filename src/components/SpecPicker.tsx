@@ -1,17 +1,14 @@
 // Picks an equipment from Equipment Specs: a searchable list, then the chosen one with Change.
 import { useEffect, useState } from 'react'
 import { PencilLine, Plus } from 'lucide-react'
-import { addSimpleItem, listSpecs, sameName, type EquipmentSpec } from '../data/specs'
+import { addByName, listSpecs, sameName, type EquipmentSpec } from '../data/specs'
 import { Field } from './form'
 
-export function SpecPicker({ label, required, hint, specId, onChange, onOther, otherLabel = 'Other', canAddItem }: {
+export function SpecPicker({ label, required, hint, specId, onChange, onAddSpec }: {
   label: string; required?: boolean; hint: string; specId: string
   onChange: (s: EquipmentSpec | undefined) => void
-  /** Offers "Other" for equipment that isn't listed, with the text searched for. */
-  onOther?: (typed: string) => void
-  otherLabel?: string
-  /** Offers to add the text searched for as an item that needs no specification, such as a chair. */
-  canAddItem?: boolean
+  /** Goes to write the specification of equipment that isn't listed. Without it, the name is added and the specification follows later. */
+  onAddSpec?: (typed: string) => void
 }) {
   const [specs, setSpecs] = useState<EquipmentSpec[]>()
   const [error, setError] = useState<string>()
@@ -42,10 +39,12 @@ export function SpecPicker({ label, required, hint, specId, onChange, onOther, o
   const typed = q.trim()
   const needle = typed.toLowerCase()
   const found = (specs ?? []).filter((s) => !needle || [s.name, s.deviceName, ...s.packages, ...s.boqNames].some((t) => t.toLowerCase().includes(needle)))
-  const addItem = async () => {
+  // Equipment that isn't listed is added to Equipment Specs, never typed only here, so the list stays the one master.
+  const isNew = !!specs && !!typed && !specs.some((s) => sameName(s.name, typed))
+  const add = async (noSpecNeeded: boolean) => {
     setAdding(true); setError(undefined)
     try {
-      const item = await addSimpleItem(typed)
+      const item = await addByName(typed, noSpecNeeded)
       setSpecs((list) => [...(list ?? []), item]); setQ(''); onChange(item)
     } catch (e) { setError((e as Error).message) } finally { setAdding(false) }
   }
@@ -64,12 +63,14 @@ export function SpecPicker({ label, required, hint, specId, onChange, onOther, o
           </button>
         ))}
       </div>
-      <div className="spec-pick-add">
-      {canAddItem && specs && typed && !specs.some((s) => sameName(s.name, typed)) && (
-        <button type="button" className="btn" disabled={adding} onClick={() => void addItem()}><Plus /> {adding ? 'Adding…' : `Add “${typed}”, no specification needed`}</button>
+      {!isNew ? <div className="field-hint">Not listed? Type its name to add it.</div> : (
+        <div className="spec-pick-add">
+          <button type="button" className="btn" disabled={adding} onClick={() => void add(true)}><Plus /> Add “{typed}”, no specification needed</button>
+          <button type="button" className="btn" disabled={adding} onClick={() => { if (onAddSpec) onAddSpec(typed); else void add(false) }}>
+            <PencilLine /> Add “{typed}” {onAddSpec ? 'and write its specification' : 'now, specification later'}
+          </button>
+        </div>
       )}
-      {onOther && <button type="button" className="btn" onClick={() => onOther(typed)}><PencilLine /> {otherLabel}{typed && `: “${typed}”`}</button>}
-      </div>
     </div>
   )
 }

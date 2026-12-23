@@ -382,6 +382,13 @@
           "x-ms-read-only": true,
           "maxLength": 200
         },
+        "tnd_exchangerate": {
+          "type": "string",
+          "title": "Exchange Rate",
+          "x-ms-dataverse-attribute": "tnd_exchangerate",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "tnd_ExchangeRate"
+        },
         "tnd_fxratedate": {
           "type": "string",
           "title": "FX Rate Date",
@@ -443,6 +450,50 @@
           "x-ms-dataverse-primary-name": true,
           "required": true,
           "maxLength": 200
+        },
+        "tnd_paidamount": {
+          "type": "string",
+          "title": "Paid Amount",
+          "x-ms-dataverse-attribute": "tnd_paidamount",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "tnd_PaidAmount"
+        },
+        "tnd_paidcurrency": {
+          "type": "string",
+          "title": "Paid Currency",
+          "x-ms-dataverse-attribute": "tnd_paidcurrency",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "tnd_PaidCurrency",
+          "enum": [
+            "EGP",
+            "USD",
+            "SAR",
+            "AED"
+          ],
+          "x-ms-enum-values": [
+            932100000,
+            932100001,
+            932100002,
+            932100003
+          ],
+          "Color": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "a76fdcd5-b0f7-f111-a2d0-00224882d001",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Budget Currency",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "tnd_paidcurrencyname": {
+          "type": "string",
+          "title": "tnd_paidcurrencyname",
+          "x-ms-dataverse-attribute": "tnd_paidcurrencyname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "tnd_paidcurrencyName",
+          "x-ms-read-only": true
         },
         "tnd_pricedate": {
           "type": "string",

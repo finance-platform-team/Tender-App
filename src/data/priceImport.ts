@@ -8,7 +8,7 @@ export const IMPORT_COLUMNS = [
   'Manufacturer', 'Model', 'Shipping %', 'Customs %', 'Installation %', 'VAT %',
 ] as const
 
-export const TEMPLATE_CSV = `${IMPORT_COLUMNS.join(',')}\nVentilator,ICU,Medica Supplies,EGP,42000,2026-03-15,PO-2026-118,Approved,Dräger,Savina 300,5,3,2,14\n`
+export const TEMPLATE_CSV = `${IMPORT_COLUMNS.join(',')}\nVentilator,ICU,Medica Supplies,USD,42000,2026-03-15,PO-2026-118,Approved,Dräger,Savina 300,5,3,2,14\n`
 
 /** Minimal RFC 4180 CSV parser (quoted fields, "" escapes, CRLF). */
 export function parseCsv(text: string): string[][] {

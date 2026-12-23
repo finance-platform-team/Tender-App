@@ -6,7 +6,6 @@ import {
 } from '../generated'
 import { OFFER_STATUS, PRICE_STATUS, SOURCE, toChoice, today } from './choices'
 import { bind, fileName, getAllRows, unwrap } from './repo'
-import { rateFor, type FxRate } from './fxRates'
 import { createPrice, type PriceRecord } from './prices'
 
 type Row = Record<string, unknown>
@@ -464,15 +463,12 @@ export interface Ranked { offer: Offer; evaluation?: Evaluation; rank?: number; 
 /**
  * Ranks offers only against offers for the same item (a room equipment line or a CAPEX line).
  * Eligible = evaluation completed and Approved. Order: eligible first → higher score → lower price
- * (offers in different currencies are compared through the exchange rates; without a rate they come last);
+ * (only prices in the first offer's currency are compared; the others come last);
  * only eligible offers get a rank number.
  */
-export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>, rates: FxRate[]): Ranked[] {
+export function rankGroup(offers: Offer[], evals: Map<string, Evaluation>): Ranked[] {
   const base = offers[0]?.currency
-  const price = (o: Offer) => {
-    const rate = o.currency === base ? 1 : o.currency != null && base != null ? rateFor(rates, o.currency, base) : undefined
-    return o.unitPrice != null && rate ? o.unitPrice * rate : Number.MAX_VALUE
-  }
+  const price = (o: Offer) => (o.unitPrice != null && o.currency === base ? o.unitPrice : Number.MAX_VALUE)
   const rows = offers.map((o) => {
     const e = evals.get(o.id)
     return { offer: o, evaluation: e, eligible: e?.decision === DECISION.Approved && e.overallScore != null }

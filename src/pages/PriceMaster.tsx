@@ -1,7 +1,7 @@
 // Price Master: FR-08 (#84138) Update Reference Equipment Price, FR-09 (#84139) Bulk Import Approved Price List.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Boxes, Check, Clock, Coins, Download, FileUp, History, Hourglass, MessageSquare, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload, X,
+  Boxes, Check, Clock, Download, FileUp, History, Hourglass, MessageSquare, Paperclip, PencilLine, Plus, Search, ShieldCheck, Star, Tag, Upload, X,
 } from 'lucide-react'
 import { listDepartmentMasters } from '../data/repo'
 import { useProjects } from '../data/projectStore'
@@ -9,17 +9,15 @@ import { listAllReferences } from '../data/reference'
 import type { Reference } from '../data/workspace'
 import { deptTitle } from '../data/types'
 import {
-  Currency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label, today,
+  Currency, localCurrency, ManualPriceSource, OFFER_STATUS, OfferStatus, PRICE_STATUS, PriceSourceType, PriceStatus, SOURCE, label, today,
 } from '../data/choices'
 import {
   FUTURE_PRICE_MSG, MAX_ATTACHMENT_BYTES, REJECT_COMMENT_MSG, approvedAt, createPrice, priceForLine, reviewPrice, isOfferSource, landedCost, latestApproved, listOffers, listPrices, money, statusFor,
   type OfferRef, type PriceRecord,
 } from '../data/prices'
 import { loadAccess } from '../data/offers'
-import { listRates, type FxRate } from '../data/fxRates'
 import { TEMPLATE_CSV, importValidRows, parseCsv, validateRows, type ImportRow } from '../data/priceImport'
 import { Drawer, EmptyState, StatusPill, type Tone } from '../components/ui'
-import { FxRatesDrawer } from '../components/FxRatesDrawer'
 import { ChoiceSelect, Field } from '../components/form'
 import { useToast } from '../components/hooks'
 
@@ -97,26 +95,23 @@ export function PriceMaster() {
   const [q, setQ] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [scope, setScope] = useState<Scope>('all')
-  const [panel, setPanel] = useState<'add' | 'import' | 'rates'>()
+  const [panel, setPanel] = useState<'add' | 'import'>()
   const [panelKey, setPanelKey] = useState(0)
   const [fixedRef, setFixedRef] = useState<string>()
   const [historyRef, setHistoryRef] = useState<string>()
   const [approving, setApproving] = useState<string>()
   // Only Biomedical approves or rejects a price (SRS 4: role enforced at the action).
   const [canReview, setCanReview] = useState(false)
-  const [canSetRates, setCanSetRates] = useState(false)
-  const [rates, setRates] = useState<FxRate[]>()
   const { toast, node: toastNode } = useToast()
 
   useEffect(() => {
     let alive = true
-    loadAccess().then((a) => { if (alive) { setCanReview(a.canEvaluate); setCanSetRates(a.canSubmit) } }).catch(() => { /* stays read only */ })
+    loadAccess().then((a) => { if (alive) setCanReview(a.canEvaluate) }).catch(() => { /* stays read only */ })
     return () => { alive = false }
   }, [])
 
   useEffect(() => {
     let alive = true
-    listRates().then((r) => { if (alive) setRates(r) }).catch((e) => { if (alive) setLoadErr(errText(e)) })
     Promise.all([listAllReferences(), listDepartmentMasters(), listPrices(), listOffers()])
       .then(([r, d, p, o]) => { if (alive) { setRefs(r); setDepts(new Map(d.map((x) => [x.id, x.name]))); setPrices(p); setOffers(o) } })
       .catch((e) => { if (alive) setLoadErr(errText(e)) })
@@ -176,7 +171,6 @@ export function PriceMaster() {
           <p className="page-sub">One row per reference equipment, plus the selected project's manual lines. Budget uses each one's latest approved Landed Unit Cost; every price stays in its history.</p>
         </div>
         <div className="page-actions">
-          <button className="btn" onClick={() => setPanel('rates')} disabled={!rates}><Coins /> Exchange Rates</button>
           <button className="btn" onClick={() => open('import')} disabled={!refs}><FileUp /> Bulk Import</button>
           <button className="btn btn-primary" onClick={() => open('add')} disabled={!refs}><Plus /> Add Price Record</button>
         </div>
@@ -289,7 +283,7 @@ export function PriceMaster() {
       </section>
 
       <PriceDrawer
-        key={`p${panelKey}`} open={panel === 'add'} subjects={subjects ?? []} offers={offers} fixedKey={fixedRef}
+        key={`p${panelKey}`} open={panel === 'add'} region={project?.country} subjects={subjects ?? []} offers={offers} fixedKey={fixedRef}
         onClose={() => setPanel(undefined)}
         onSaved={(p) => { setPrices((l) => [p, ...(l ?? [])]); setPanel(undefined); toast(p.status === PRICE_STATUS.Approved ? 'Price updated' : 'Price saved as pending evidence') }}
       />
@@ -298,8 +292,6 @@ export function PriceMaster() {
         onClose={() => setPanel(undefined)}
         onImported={(list) => setPrices((l) => [...list, ...(l ?? [])])}
       />
-      <FxRatesDrawer open={panel === 'rates'} rates={rates ?? []} canEdit={canSetRates} onClose={() => setPanel(undefined)}
-        onChange={(update) => setRates((l) => update(l ?? []))} />
       <HistoryDrawer key={historyRef ?? 'none'} row={history} canReview={canReview} approving={approving} onReview={onReview} onClose={() => setHistoryRef(undefined)}
         onUpdate={() => { const id = historyRef; setHistoryRef(undefined); open('add', id) }} />
       {toastNode}
@@ -366,6 +358,9 @@ function HistoryDrawer({ row, canReview, approving, onReview, onClose, onUpdate 
                     {[label(PriceSourceType, p.sourceType), p.sourceReference, p.supplier, [p.brand, p.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || '—'}
                     {p.attachmentName && <> · <Paperclip size={11} /> {p.attachmentName}</>}
                   </div>
+                  {p.paidAmount && p.exchangeRate ? (
+                    <div className="cell-sub">Amount {money(p.paidAmount, p.paidCurrency)} ÷ {p.exchangeRate} {label(Currency, p.paidCurrency)} per {label(Currency, p.currency)} = {money(p.unitPrice, p.currency)}</div>
+                  ) : null}
                   {(p.shipping || p.customs || p.installation || p.vat) ? (
                     <div className="cell-sub">
                       Unit {money(p.unitPrice, p.currency)} + shipping {money(p.shipping)} + customs {money(p.customs)} + installation {money(p.installation)} + VAT {money(p.vat)}
@@ -401,7 +396,13 @@ function HistoryDrawer({ row, canReview, approving, onReview, onClose, onUpdate 
 
 /* ---------- FR-08: add price record ---------- */
 
-function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
+const toUnitPrice = (amount: string, rate: string) => String(Math.round((Number(amount) / Number(rate)) * 100) / 100)
+
+const RATE_EXAMPLE: Record<number, string> = { 932100000: 'e.g. 50', 932100002: 'e.g. 3.75', 932100003: 'e.g. 3.67' }
+
+function PriceDrawer({ open, region, subjects, offers, fixedKey, onClose, onSaved }: {
+  /** Region of the selected project: decides the currency the amount is written in. */
+  region?: string
   open: boolean; subjects: Subject[]; offers: OfferRef[]
   /** Update Price: the equipment (reference or manual line) is already chosen and cannot be changed. */
   fixedKey?: string
@@ -410,23 +411,29 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
   const preset = fixedKey ? subjects.find((s) => s.key === fixedKey) : undefined
   const [f, setF] = useState({
     ref: preset?.key ?? '', source: String(SOURCE.PurchaseOrder), offer: '', currency: String(932100001), price: '', date: today(),
-    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', egp: '', rate: '',
+    sourceRef: '', supplier: '', brand: preset?.brand ?? '', model: preset?.model ?? '', shipping: '', customs: '', installation: '', vat: '', amount: '', rate: '',
   })
   const [file, setFile] = useState<File>()
   const [err, setErr] = useState<string>()
   const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(undefined) }
-  // Paid in EGP: Unit Price (in the chosen currency) = EGP amount ÷ EGP per 1 unit of that currency.
-  const convert = (k: 'egp' | 'rate', v: string) => {
+  // Unit Price (in the chosen currency) = amount in the region's currency ÷ today's rate.
+  const convert = (k: 'amount' | 'rate', v: string) => {
     setF((x) => {
       const nx = { ...x, [k]: v }
-      const amount = Number(nx.egp), rate = Number(nx.rate)
-      if (nx.egp.trim() && nx.rate.trim() && amount > 0 && rate > 0) nx.price = String(Math.round((amount / rate) * 100) / 100)
+      if (Number(nx.amount) > 0 && Number(nx.rate) > 0) nx.price = toUnitPrice(nx.amount, nx.rate)
       return nx
     })
     setErr(undefined)
   }
+  const code = Currency[Number(f.currency)]
+  const local = localCurrency(region)
+  const localCode = Currency[local]
+  const foreign = Number(f.currency) !== local
+  const converted = Number(f.amount) > 0 && Number(f.rate) > 0 && f.price === toUnitPrice(f.amount, f.rate)
+  // A rate typed for one currency must not stay on another one, nor the price calculated from it.
+  const pickCurrency = (v: string) => { setF((x) => ({ ...x, currency: v, rate: '', amount: '', price: converted ? '' : x.price })); setErr(undefined) }
   const close = () => { if (!busy) onClose() }
 
   const sorted = useMemo(() => [...subjects].sort((a, b) => a.dept.localeCompare(b.dept) || a.name.localeCompare(b.name)), [subjects])
@@ -468,7 +475,7 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
       const saved = await createPrice({
         refId: ref.kind === 'ref' ? ref.id : undefined, lineId: ref.kind === 'line' ? ref.id : undefined,
         refCode: ref.kind === 'ref' ? ref.code : ref.name, sourceType, relatedOfferId: offerSource ? offer?.id : undefined, currency: Number(f.currency),
-        unitPrice: price, priceDate: f.date, sourceReference: f.sourceRef, supplier: f.supplier || offer?.supplier || '', brand: f.brand, model: f.model,
+        unitPrice: price, ...(converted ? { paidAmount: Number(f.amount), paidCurrency: local, exchangeRate: Number(f.rate) } : {}), priceDate: f.date, sourceReference: f.sourceRef, supplier: f.supplier || offer?.supplier || '', brand: f.brand, model: f.model,
         shipping: n(f.shipping), customs: n(f.customs), installation: n(f.installation), vat: n(f.vat), status: willBe,
       }, file)
       onSaved(saved)
@@ -511,26 +518,28 @@ function PriceDrawer({ open, subjects, offers, fixedKey, onClose, onSaved }: {
           <Field label="Supplier"><input className="input" value={f.supplier} onChange={(e) => set('supplier', e.target.value)} maxLength={200} placeholder={offer?.supplier} /></Field>
           <Field label="Source Reference" hint="PO number, benchmark or offer reference"><input className="input" value={f.sourceRef} onChange={(e) => set('sourceRef', e.target.value)} maxLength={200} /></Field>
         </div>
-        <div className="form-row three">
+        <div className={foreign ? 'form-row three' : undefined}>
           <Field label="Currency" required>
-            <select className="input" value={f.currency} onChange={(e) => set('currency', e.target.value)}>
+            <select className="input" value={f.currency} onChange={(e) => pickCurrency(e.target.value)}>
               {Object.entries(Currency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </Field>
-          <Field label="Unit Price" required><input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
+          {foreign && <>
+            <Field label={`Today's ${code} Rate`} hint={`${localCode} for 1 ${code}`}>
+              <input className="input" type="number" min={0} step="any" value={f.rate} onChange={(e) => convert('rate', e.target.value)} placeholder={RATE_EXAMPLE[local]} />
+            </Field>
+            <Field label={`Amount (${localCode})`} hint="Price of one unit">
+              <input className="input" type="number" min={0} step="any" value={f.amount} onChange={(e) => convert('amount', e.target.value)} />
+            </Field>
+          </>}
+        </div>
+        <div className="form-row">
+          <Field label={`Unit Price (${code})`} required
+            hint={!foreign ? undefined : converted ? `${money(Number(f.amount), local)} ÷ ${f.rate}` : `Calculated from the rate and amount, or type it if you paid in ${code}`}>
+            <input className="input" type="number" min={0} step="any" value={f.price} onChange={(e) => set('price', e.target.value)} />
+          </Field>
           <Field label="Price Date" required><input className="input" type="date" max={today()} value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
         </div>
-        {f.currency !== '932100000' && (
-          <div className="form-row">
-            <Field label="Paid in EGP" hint={`Optional. Fills the Unit Price in ${Currency[Number(f.currency)]}.`}>
-              <input className="input" type="number" min={0} step="any" value={f.egp} onChange={(e) => convert('egp', e.target.value)} placeholder="EGP amount" />
-            </Field>
-            <Field label={`${Currency[Number(f.currency)]} Rate`}
-              hint={Number(f.egp) > 0 && Number(f.rate) > 0 ? `${Number(f.egp).toLocaleString()} ÷ ${f.rate} = ${f.price} ${Currency[Number(f.currency)]}` : `EGP per 1 ${Currency[Number(f.currency)]}`}>
-              <input className="input" type="number" min={0} step="any" value={f.rate} onChange={(e) => convert('rate', e.target.value)} placeholder="e.g. 50" />
-            </Field>
-          </div>
-        )}
         <div className="form-row">
           <Field label="Brand"><input className="input" value={f.brand} onChange={(e) => set('brand', e.target.value)} maxLength={100} /></Field>
           <Field label="Model"><input className="input" value={f.model} onChange={(e) => set('model', e.target.value)} maxLength={100} /></Field>

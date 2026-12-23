@@ -8,7 +8,6 @@ import { useProjects } from '../data/projectStore'
 import { activeLock, approvalLabel, isDone, Currency, OFFER_STATUS, PRICE_STATUS, ProjectType, label } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
 import { buildBudget } from '../data/budget'
-import { listRates, type FxRate } from '../data/fxRates'
 import { listAllOffers, type Offer } from '../data/offers'
 import { deptTitle } from '../data/types'
 import type { PageId } from '../screens'
@@ -22,12 +21,11 @@ const compact = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)
 export function Dashboard({ onNavigate }: Props) {
   const { project, projects, projectsLoading, tree, treeLoading, reloadTree } = useProjects()
   const [prices, setPrices] = useState<PriceRecord[]>()
-  const [rates, setRates] = useState<FxRate[]>([])
   const [offers, setOffers] = useState<Offer[]>()
   const [loadErr, setLoadErr] = useState<string>()
   useEffect(() => {
     let alive = true
-    Promise.all([listPrices(), listRates()]).then(([p, r]) => { if (alive) { setRates(r); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) } }).catch((e: Error) => { if (alive) setLoadErr(e.message) })
+    listPrices().then((p) => { if (alive) setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)) }).catch((e: Error) => { if (alive) setLoadErr(e.message) })
     listAllOffers().then((o) => { if (alive) setOffers(o) }).catch((e: Error) => { if (alive) setLoadErr(e.message) })
     return () => { alive = false }
   }, [])
@@ -56,7 +54,7 @@ export function Dashboard({ onNavigate }: Props) {
   const active = tree.lines.filter((l) => !l.isRemoved)
   const beds = tree.rooms.reduce((s, r) => s + r.beds, 0)
   const linked = active.filter((l) => l.refId).length
-  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map(), rates) : undefined), [project, tree, prices, rates])
+  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, new Map()) : undefined), [project, tree, prices])
   const spend = useMemo(() => {
     const m = new Map<string, number>()
     for (const b of budget?.lines ?? []) m.set(b.department, (m.get(b.department) ?? 0) + (b.requiredTotal ?? 0))

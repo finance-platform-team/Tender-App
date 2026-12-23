@@ -124,7 +124,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     if (!name || !unit) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
     // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
     if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
-    if (!f.currency) { setErr('Select the Budget Currency: prices are converted and totalled in it'); return }
+    if (!f.currency) { setErr('Select the Budget Currency: the Budget is totalled in it'); return }
     if (f.mode === 'baseline' && !f.baselineId) { setErr('Select the Source Baseline project to copy'); return }
 
     setBusy('Creating project…')

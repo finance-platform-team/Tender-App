@@ -6,7 +6,6 @@ import { Currency, PRICE_STATUS, activeLock } from '../data/choices'
 import { listPrices, type PriceRecord } from '../data/prices'
 import { listAllReferences } from '../data/reference'
 import { buildBudget, type BudgetLine } from '../data/budget'
-import { listRates, type FxRate } from '../data/fxRates'
 import { buildXlsx, downloadBlob } from '../lib/xlsx'
 import type { PageId } from '../screens'
 import { EmptyState, StatusPill } from '../components/ui'
@@ -19,7 +18,6 @@ const signed = (n: number | undefined, cur?: number) => (n == null ? '—' : `${
 export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { project, tree, treeLoading } = useProjects()
   const [prices, setPrices] = useState<PriceRecord[]>()
-  const [rates, setRates] = useState<FxRate[]>([])
   const [refCodes, setRefCodes] = useState<Map<string, string>>(new Map())
   const [loadErr, setLoadErr] = useState<string>()
   const [filter, setFilter] = useState<Filter>('all')
@@ -27,13 +25,13 @@ export function Budget({ onNavigate }: { onNavigate: (p: PageId) => void }) {
 
   useEffect(() => {
     let alive = true
-    Promise.all([listPrices(), listAllReferences(), listRates()])
-      .then(([p, r, x]) => { if (alive) { setRates(x); setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)); setRefCodes(new Map(r.map((x) => [x.id, x.refCode]))) } })
+    Promise.all([listPrices(), listAllReferences()])
+      .then(([p, r]) => { if (alive) { setPrices(p.filter((x) => x.status === PRICE_STATUS.Approved)); setRefCodes(new Map(r.map((x) => [x.id, x.refCode]))) } })
       .catch((e) => { if (alive) setLoadErr((e as Error).message) })
     return () => { alive = false }
   }, [])
 
-  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, refCodes, rates) : undefined), [project, tree, prices, refCodes, rates])
+  const budget = useMemo(() => (project && prices ? buildBudget(project, tree, prices, refCodes) : undefined), [project, tree, prices, refCodes])
 
   if (!project) {
     return (

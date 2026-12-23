@@ -19,6 +19,13 @@ export const Tnd_pricemasterstnd_currency = {
   932100003: 'AED'
 } as const;
 export type Tnd_pricemasterstnd_currency = keyof typeof Tnd_pricemasterstnd_currency;
+export const Tnd_pricemasterstnd_paidcurrency = {
+  932100000: 'EGP',
+  932100001: 'USD',
+  932100002: 'SAR',
+  932100003: 'AED'
+} as const;
+export type Tnd_pricemasterstnd_paidcurrency = keyof typeof Tnd_pricemasterstnd_paidcurrency;
 export const Tnd_pricemasterstnd_sourcetype = {
   932100002: 'SupplyChainOffer',
   932100003: 'CommercialOffer',
@@ -46,6 +53,7 @@ export interface Tnd_pricemastersBase {
   tnd_currency: Tnd_pricemasterstnd_currency;
   tnd_customscost?: number;
   "tnd_DeptEquipRef@odata.bind": string;
+  tnd_exchangerate?: number;
   tnd_fxratedate?: string;
   tnd_fxratetobudgetcurrency?: number;
   tnd_installationcost?: number;
@@ -53,6 +61,8 @@ export interface Tnd_pricemastersBase {
   "tnd_ManualLine@odata.bind"?: string;
   tnd_model?: string;
   tnd_name: string;
+  tnd_paidamount?: number;
+  tnd_paidcurrency?: Tnd_pricemasterstnd_paidcurrency;
   tnd_pricedate?: string;
   tnd_pricemasterid: string;
   "tnd_RelatedOffer@odata.bind"?: string;
@@ -88,6 +98,7 @@ export interface Tnd_pricemasters extends Tnd_pricemastersBase {
   tnd_currencyname?: string;
   tnd_deptequiprefname?: string;
   tnd_manuallinename?: string;
+  tnd_paidcurrencyname?: string;
   tnd_relatedoffername?: string;
   tnd_sourcetypename?: string;
   tnd_statusname?: string;

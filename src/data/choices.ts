@@ -5,6 +5,13 @@ export type ChoiceMap = Record<number, string>
 
 export const Country: ChoiceMap = { 932100000: 'Egypt', 932100001: 'Saudi Arabia', 932100002: 'United Arab Emirates', 932100003: 'Other' }
 export const Currency: ChoiceMap = { 932100000: 'EGP', 932100001: 'USD', 932100002: 'SAR', 932100003: 'AED' }
+
+/** Currency people pay in, from the project's region (KSA, UAE…) or stored country. Egypt when neither is known. */
+export function localCurrency(region = ''): number {
+  if (/ksa|saudi/i.test(region)) return 932100002
+  if (/uae|emirates/i.test(region)) return 932100003
+  return 932100000
+}
 export const ProjectType: ChoiceMap = { 932100000: 'New Hospital', 932100001: 'Expansion', 932100002: 'Renovation', 932100003: 'Replacement', 932100004: 'Clinic' }
 /** Project approval: Pending until the setup is Done. Only these two are offered. */
 export const ApprovalStatus: ChoiceMap = { 932100000: 'Pending', 932100002: 'Done' }

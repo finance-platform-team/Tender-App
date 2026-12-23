@@ -24,6 +24,10 @@ export interface PriceRecord {
   relatedOfferId?: string
   currency?: number
   unitPrice: number
+  /** Set together when the unit price was calculated from an amount in the local currency: paidAmount ÷ exchangeRate. */
+  paidAmount?: number
+  paidCurrency?: number
+  exchangeRate?: number
   priceDate: string
   sourceReference: string
   supplier: string
@@ -55,6 +59,9 @@ function toPrice(r: Row): PriceRecord {
     relatedOfferId: lookup(r, 'tnd_relatedoffer'),
     currency: toChoice(r.tnd_currency),
     unitPrice: num(r, 'tnd_unitprice'),
+    paidAmount: num(r, 'tnd_paidamount') || undefined,
+    paidCurrency: toChoice(r.tnd_paidcurrency),
+    exchangeRate: num(r, 'tnd_exchangerate') || undefined,
     priceDate: str(r, 'tnd_pricedate').slice(0, 10),
     sourceReference: str(r, 'tnd_sourcereference'),
     supplier: str(r, 'tnd_supplier'),
@@ -160,6 +167,10 @@ export interface PriceInput {
   relatedOfferId?: string
   currency: number
   unitPrice: number
+  /** Set together when the unit price was calculated from an amount in the local currency: paidAmount ÷ exchangeRate. */
+  paidAmount?: number
+  paidCurrency?: number
+  exchangeRate?: number
   priceDate: string
   sourceReference: string
   supplier: string
@@ -180,6 +191,7 @@ function body(i: PriceInput): Row {
     tnd_shippingcost: i.shipping, tnd_customscost: i.customs, tnd_installationcost: i.installation, tnd_vatcost: i.vat,
     tnd_landedunitcost: landedCost(i), tnd_status: i.status,
   }
+  if (i.paidAmount && i.exchangeRate) { rec.tnd_paidamount = i.paidAmount; rec.tnd_paidcurrency = i.paidCurrency; rec.tnd_exchangerate = i.exchangeRate }
   if (i.refId) rec['tnd_DeptEquipRef@odata.bind'] = bind('tnd_deptequiprefs', i.refId)
   if (i.lineId) rec['tnd_ManualLine@odata.bind'] = bind('tnd_roomequipmentlines', i.lineId)
   if (i.status === PRICE_STATUS.Approved) rec.tnd_approvedon = new Date().toISOString()
@@ -203,7 +215,7 @@ export async function createPrice(i: PriceInput, attachment?: File): Promise<Pri
   }
   return {
     id, refId: i.refId ?? '', lineId: i.lineId, sourceType: i.sourceType, relatedOfferId: i.relatedOfferId, currency: i.currency, unitPrice: i.unitPrice,
-    priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
+    paidAmount: i.paidAmount, paidCurrency: i.paidCurrency, exchangeRate: i.exchangeRate, priceDate: i.priceDate, sourceReference: i.sourceReference.trim(), supplier: i.supplier.trim(), brand: i.brand.trim(), model: i.model.trim(),
     shipping: i.shipping, customs: i.customs, installation: i.installation, vat: i.vat, landed: landedCost(i), status: i.status,
     attachmentName: attachment?.name ?? '',
     approvedOn: rec.tnd_approvedon as string | undefined, createdOn: new Date().toISOString(),

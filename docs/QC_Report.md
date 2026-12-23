@@ -12,7 +12,7 @@ The code fixes are on the development copy only. They must be published before t
 ## How it was tested
 
 - Every screen was run with sample data, using correct and wrong inputs, on desktop and phone width.
-- The full cycle was run from the screens on the real Dataverse: project, file, department, room, equipment, price, exchange rate, offer, evaluation, budget and reports. It used 39 temporary records, all deleted afterwards. Existing data was not changed.
+- The full cycle was run from the screens on the real Dataverse: project, file, department, room, equipment, price, offer, evaluation, budget and reports. It used 39 temporary records, all deleted afterwards. Existing data was not changed.
 - Each Tender role did its own work in the app, checked against the permissions that role really has in Dataverse.
 - Saves were made to fail half way, then repeated.
 - **Not tested:** the published app inside Power Apps with a real tester's account, and several people editing the same project at once.
@@ -23,7 +23,7 @@ The code fixes are on the development copy only. They must be published before t
 2. Give each tester one Tender role: Project Planner, Biomedical Engineer, Supply Chain Officer or Commercial Officer. Nobody has one yet.
 3. Share the app with the testers.
 4. Have one tester of each role open the app first. The permissions were tested, but not yet with a real user's account.
-5. Add today's exchange rates in Price Master > Exchange Rates.
+5. Enter each price in the project's budget currency.
 
 ## Found and fixed
 
@@ -43,12 +43,12 @@ The code fixes are on the development copy only. They must be published before t
 | 12 | Low | Just after midnight, new prices and offers got yesterday's date. | Uses the local date. |
 | 13 | Low | Required Qty accepted any size of number. | Limit of 100,000. |
 | 14 | Blocker | The four Tender roles had no permission on any Tender table, so only administrators could use the app. | Each role can read everything and change only what its job needs (see below). |
-| 15 | High | A price stored an FX rate without saying which currency it was for, so a USD to EGP rate was also used for a SAR project. | Rates are entered once, per pair of currencies, in Price Master > Exchange Rates. Budget uses the latest one. |
+| 15 | High | A price stored an FX rate without saying which currency it was for, so a USD to EGP rate was also used for a SAR project. | Prices are no longer converted. A price in another currency is left out of the Budget total and marked "Different currency". |
 | 16 | High | If saving an evaluation failed half way, trying again created a second evaluation for the same offer. | It continues the first one. If another engineer has already approved the offer, their decision is kept. |
 | 17 | High | If copying a project or department failed half way, an incomplete copy stayed in the plan and its name was taken. | The incomplete copy is made inactive and you can try again with the same name. |
 | 18 | Medium | If changing the bed count failed half way, the room was saved but its quantities were not. | Saving again completes it. |
 | 19 | Medium | File names with Arabic letters or symbols appeared as codes such as `%D8%B9`. | The real name shows. |
-| 20 | Low | Offers with the same score were ranked by price without looking at the currency. | Compared through the exchange rates. An offer without a rate comes last. |
+| 20 | Low | Offers with the same score were ranked by price without looking at the currency. | Only prices in the same currency are compared. |
 | 21 | Low | Manual lines and the equipment reference accepted any size of quantity. | Limit of 100,000. |
 
 ## What each role can change
@@ -57,7 +57,7 @@ The code fixes are on the development copy only. They must be published before t
 |---|---|
 | Project Planner | Projects, departments, rooms, equipment lines, design files, MEP |
 | Biomedical Engineer | Department Equipment Reference, Equipment Specs, MEP, prices and approvals, evaluations |
-| Supply Chain Officer, Commercial Officer | Offers, exchange rates |
+| Supply Chain Officer, Commercial Officer | Offers |
 
 Every role can open every screen. If someone saves something outside their role, the app says they don't have permission. A Project Planner can also add new equipment to Equipment Specs from a manual line.
 
@@ -74,7 +74,7 @@ Every role can open every screen. If someone saves something outside their role,
 ## Known limits to tell testers
 
 - Changes made by another person appear only after a refresh. If two people edit the same item, the last save wins.
-- A price in another currency shows "No FX rate" in Budget until a rate between the two currencies is added.
+- A price in another currency than the project shows "Different currency" in Budget and is not in the total. Enter it in the project's currency.
 - Suppliers are typed as free text.
 - A project marked Done can still be edited in the Workspace. Only its prices are frozen. The business should confirm this is wanted.
 
@@ -104,7 +104,7 @@ Name every test project with your initials, for example "AB Test 1".
 | 11 | Submit an offer (Supply Chain or Commercial) | It is pending evaluation |
 | 12 | Evaluate it with low gate scores (Biomedical) | Rejected; the other criteria stay locked |
 | 13 | Evaluate another offer fully and approve it | Its price appears in Price Master and Budget |
-| 14 | Add an exchange rate (Supply Chain or Commercial), then open the Budget of a project in another currency | The price is converted, and Price Source shows the rate |
+| 14 | Open the Budget of a project in USD where an item only has an EGP price | The line shows "Different currency" and is not in the total |
 | 15 | Export the Budget and the 3 reports | Excel totals match the screen |
 | 16 | Refresh the page | Everything you saved is still there |
 

@@ -93,17 +93,39 @@ function useHospitals() {
   return { units, error }
 }
 
-/** Hospital from the Business Units list. `typed` is the name of a project set up before the list; it stays until a unit is picked. */
+const NEW_HOSPITAL = '__new'
+
+/**
+ * Hospital from the Business Units list, or a new hospital that has no Business Unit yet (typed by name, id '').
+ * `typed` is a hospital already saved without a Business Unit: it opens as that name until a unit is picked.
+ */
 function HospitalField({ value, onChange, typed }: { value: string; onChange: (u: BusinessUnitRef | undefined) => void; typed?: string }) {
   const { units, error } = useHospitals()
+  const [isNew, setIsNew] = useState(!value && !!typed)
+  const [name, setName] = useState(typed ?? '')
   const region = units?.find((u) => u.id === value)?.region
+  const pick = (id: string) => {
+    if (id === NEW_HOSPITAL) { setIsNew(true); onChange(name.trim() ? { id: '', name: name.trim(), region: '' } : undefined); return }
+    setIsNew(false)
+    onChange(units?.find((u) => u.id === id))
+  }
+  const type = (v: string) => { setName(v); onChange(v.trim() ? { id: '', name: v.trim(), region: '' } : undefined) }
   return (
-    <Field label="Hospital" required hint={error ?? (region ? `Region: ${region}` : typed ? 'Typed earlier. Pick the Business Unit to link it.' : 'From the Business Units list')}>
-      <select className="input select-below" value={value} onChange={(e) => onChange(units?.find((u) => u.id === e.target.value))} disabled={!units}>
-        <option value="">{!units && !error ? 'Loading…' : typed || 'Select a business unit…'}</option>
-        {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
-      </select>
-    </Field>
+    <>
+      <Field label="Hospital" required
+        hint={error ?? (isNew ? 'Not a Business Unit yet: saved by name. Pick the unit here once it exists.' : region ? `Region: ${region}` : 'From the Business Units list')}>
+        <select className="input select-below" value={isNew ? NEW_HOSPITAL : value} onChange={(e) => pick(e.target.value)} disabled={!units && !error}>
+          <option value="">{!units && !error ? 'Loading…' : 'Select a business unit…'}</option>
+          <option value={NEW_HOSPITAL}>+ New hospital (no Business Unit yet)</option>
+          {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
+        </select>
+      </Field>
+      {isNew && (
+        <Field label="New Hospital Name" required>
+          <input className="input" value={name} onChange={(e) => type(e.target.value)} maxLength={200} placeholder='For example "Andalusia New Capital Hospital"' autoFocus={!typed} />
+        </Field>
+      )}
+    </>
   )
 }
 
@@ -121,7 +143,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
     e.preventDefault()
     const name = f.name.trim()
     // AC-03: required fields
-    if (!name || !unit) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
+    if (!name || !unit?.name.trim()) { setErr('Enter Project Name, Hospital and Creation Date to continue'); return }
     // AC-02: duplicate name (also enforced by the tnd_key_name alternate key)
     if (projects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) { setErr(`A project named ${name} already exists`); return }
     if (!f.currency) { setErr('Select the Budget Currency: the Budget is totalled in it'); return }
@@ -240,7 +262,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
       }
       const { priceLockDate } = await saveProjectSetup(project.id, input, project)
       setProjects((list) => list.map((p) => (p.id === project.id ? {
-        ...p, ...(unit && { hospital: unit.name, businessUnitId: unit.id, country: unit.region }), designRevision: input.designRevision.trim(),
+        ...p, ...(unit && { hospital: unit.name, businessUnitId: unit.id || undefined, country: unit.region || p.country }), designRevision: input.designRevision.trim(),
         approvalStatus: input.approvalStatus, priceLockDate, budgetCurrency: input.budgetCurrency ?? p.budgetCurrency,
       } : p)))
       setSaved(true)
@@ -268,7 +290,7 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         <StatusPill tone={approvalTone(project.approvalStatus)}>{approvalLabel(project.approvalStatus)}</StatusPill>
       </div>
       <SetupChecklist steps={[
-        { label: 'Hospital', done: !!project.businessUnitId },
+        { label: 'Hospital', done: !!(project.businessUnitId || project.hospital) },
         { label: 'Design revision', done: !!project.designRevision },
         { label: 'Status Done', done: isDone(project.approvalStatus) },
       ]} />

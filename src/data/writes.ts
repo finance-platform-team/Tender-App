@@ -42,7 +42,8 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
   const rec: Record<string, unknown> = {
     tnd_name: input.name.trim(),
     tnd_hospital: input.businessUnit.name,
-    'tnd_BusinessUnit@odata.bind': bind('businessunits', input.businessUnit.id),
+    // A new hospital with no Business Unit yet is saved by name only.
+    ...(input.businessUnit.id && { 'tnd_BusinessUnit@odata.bind': bind('businessunits', input.businessUnit.id) }),
     tnd_creationdate: input.creationDate,
     tnd_designintakemode: input.mode === 'later' ? INTAKE.Later : INTAKE.Start,
     tnd_approvalstatus: APPROVAL.Pending,
@@ -61,7 +62,7 @@ export async function createProject(input: NewProjectInput, onProgress?: (msg: s
     name: rec.tnd_name as string,
     code,
     hospital: input.businessUnit.name,
-    businessUnitId: input.businessUnit.id,
+    businessUnitId: input.businessUnit.id || undefined,
     country: input.businessUnit.region,
     projectType: input.projectType,
     budgetCurrency: input.budgetCurrency,
@@ -218,7 +219,8 @@ export async function saveProjectSetup(id: string, s: ProjectSetupInput, current
   if (s.budgetCurrency != null) rec.tnd_budgetcurrency = s.budgetCurrency
   if (s.businessUnit) {
     rec.tnd_hospital = s.businessUnit.name
-    rec['tnd_BusinessUnit@odata.bind'] = bind('businessunits', s.businessUnit.id)
+    // A new hospital (no Business Unit yet) unlinks any unit picked before.
+    rec['tnd_BusinessUnit@odata.bind'] = s.businessUnit.id ? bind('businessunits', s.businessUnit.id) : null
   }
   const lock = nextPriceLock(current, s.approvalStatus)
   if (lock !== undefined) rec.tnd_pricelockdate = lock

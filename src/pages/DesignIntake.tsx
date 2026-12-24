@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useProjects } from '../data/projectStore'
 import { APPROVAL, ApprovalStatus, Currency, ProjectType, approvalLabel, isDone, label, today } from '../data/choices'
-import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, saveProjectSetup, type CreationMode } from '../data/writes'
+import { MAX_SOURCE_FILE_BYTES, addSourceFile, createProject, linkProjectHospital, saveProjectSetup, type CreationMode } from '../data/writes'
 import { listBusinessUnits } from '../data/repo'
 import type { BusinessUnitRef, Project, SourceFile } from '../data/types'
 import { fetchStoredFile, previewKind, saveStoredFile, type StoredFile } from '../data/files'
@@ -103,7 +103,12 @@ const NEW_HOSPITAL = '__new'
  * Hospital from the Business Units list, or a new hospital that has no Business Unit yet (typed by name, id '').
  * `typed` is a hospital already saved without a Business Unit: it opens as that name until a unit is picked.
  */
-function HospitalField({ value, onChange, typed }: { value: string; onChange: (u: BusinessUnitRef | undefined) => void; typed?: string }) {
+function HospitalField({ value, onChange, typed, onLink }: {
+  value: string; onChange: (u: BusinessUnitRef | undefined) => void; typed?: string
+  /** When set, "Link to …" saves the link at once (an existing project) instead of only filling the field. */
+  onLink?: (u: BusinessUnitRef) => Promise<void>
+}) {
+  const [linking, setLinking] = useState(false)
   const { units, error } = useHospitals(value)
   const [isNew, setIsNew] = useState(!value && !!typed)
   const [name, setName] = useState(typed ?? '')
@@ -132,7 +137,11 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
           {match && (
             <div className="hospital-match" role="status">
               <span>{match.name} is already in the hospital list.</span>
-              <button type="button" className="btn btn-ghost" onClick={() => pick(match.id)}>Link to {match.name}</button>
+              <button type="button" className="btn btn-ghost" disabled={linking} onClick={async () => {
+                if (!onLink) { pick(match.id); return }
+                setLinking(true)
+                try { await onLink(match); setIsNew(false) } catch { /* the form shows the error */ } finally { setLinking(false) }
+              }}>{linking ? 'Linking…' : `Link to ${match.name}`}</button>
             </div>
           )}
         </Field>
@@ -315,6 +324,14 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
           <HospitalField
             value={unit?.id ?? project.businessUnitId ?? ''} typed={project.businessUnitId ? undefined : project.hospital}
             onChange={(u) => { setUnit(u); setSaved(false); setErr(undefined) }}
+            onLink={async (u) => {
+              try {
+                await linkProjectHospital(project.id, u)
+                setUnit(undefined)
+                setProjects((list) => list.map((p) => (p.id === project.id ? { ...p, hospital: u.name, businessUnitId: u.id, country: u.region || p.country } : p)))
+                toast(`Hospital linked to ${u.name}`)
+              } catch (ex) { setErr((ex as Error).message); throw ex }
+            }}
           />
           <Field label="Project Code" hint="Assigned automatically"><input className="input" value={project.code || 'Assigned on save'} readOnly aria-readonly="true" tabIndex={-1} /></Field>
         </div>

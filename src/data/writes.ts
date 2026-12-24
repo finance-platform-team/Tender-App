@@ -228,6 +228,13 @@ export async function saveProjectSetup(id: string, s: ProjectSetupInput, current
   return { priceLockDate: lock === undefined ? current.priceLockDate : lock ?? undefined }
 }
 
+/** Links a project's hospital to its Business Unit right away (name and lookup only; nothing else on the setup). */
+export async function linkProjectHospital(id: string, unit: BusinessUnitRef): Promise<void> {
+  unwrap(await Tnd_boqprojectsService.update(id, {
+    tnd_hospital: unit.name, 'tnd_BusinessUnit@odata.bind': bind('businessunits', unit.id),
+  } as unknown as Parameters<typeof Tnd_boqprojectsService.update>[1]), 'Link hospital')
+}
+
 export const MAX_SOURCE_FILE_BYTES = 10 * 1024 * 1024 // tnd_file MaxSizeInKB = 10240
 
 /** FR-03 AC-02: registers a source file against the project's current Design Revision. */

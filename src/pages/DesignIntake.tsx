@@ -114,6 +114,8 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
     onChange(units?.find((u) => u.id === id))
   }
   const type = (v: string) => { setName(v); onChange(v.trim() ? { id: '', name: v.trim(), region: '' } : undefined) }
+  // A typed name that is already a hospital in the list should be linked to it, not saved as a new one.
+  const match = isNew ? units?.find((u) => u.name.trim().toLowerCase() === name.trim().toLowerCase()) : undefined
   // Always two fields, so the caller's grid keeps even rows: Hospital, then the new name or the region.
   return (
     <>
@@ -125,8 +127,14 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
         </select>
       </Field>
       {isNew ? (
-        <Field label="New Hospital Name" required hint="Pick the Business Unit above once it exists">
+        <Field label="New Hospital Name" required hint={match ? undefined : 'Pick the Business Unit above once it exists'}>
           <input className="input" value={name} onChange={(e) => type(e.target.value)} maxLength={200} placeholder='For example "Andalusia New Capital Hospital"' autoFocus={!typed} />
+          {match && (
+            <div className="hospital-match" role="status">
+              <span>{match.name} is already in the hospital list.</span>
+              <button type="button" className="btn btn-ghost" onClick={() => pick(match.id)}>Link to {match.name}</button>
+            </div>
+          )}
         </Field>
       ) : (
         <Field label="Region" hint="From the Business Unit">

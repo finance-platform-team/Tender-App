@@ -700,3 +700,7 @@ table.data.static tbody tr:hover { box-shadow: none; }
   .dash-stages { grid-template-columns: 1fr; }
   .pill-chart { height: 240px; }
 }
+
+/* Project Setup: a typed new hospital name that already exists in the list */
+.hospital-match { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 6px 10px; border-radius: var(--r-md); background: var(--warnbg); color: var(--warn); font-size: 12.5px; }
+.hospital-match .btn { margin-left: auto; padding: 4px 10px; font-size: 12.5px; }

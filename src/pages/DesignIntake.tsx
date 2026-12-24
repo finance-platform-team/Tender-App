@@ -110,23 +110,26 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
     onChange(units?.find((u) => u.id === id))
   }
   const type = (v: string) => { setName(v); onChange(v.trim() ? { id: '', name: v.trim(), region: '' } : undefined) }
-  // Hospital and the new hospital's name sit side by side, so the form keeps its rows.
+  // Always two fields, so the caller's grid keeps even rows: Hospital, then the new name or the region.
   return (
-    <div className="form-row">
-      <Field label="Hospital" required
-        hint={error ?? (isNew ? 'Not a Business Unit yet: saved by name. Pick the unit here once it exists.' : region ? `Region: ${region}` : 'From the Business Units list')}>
+    <>
+      <Field label="Hospital" required hint={error ?? (isNew ? 'Not a Business Unit yet: saved by name' : 'From the Business Units list')}>
         <select className="input select-below" value={isNew ? NEW_HOSPITAL : value} onChange={(e) => pick(e.target.value)} disabled={!units && !error}>
           <option value="">{!units && !error ? 'Loading…' : 'Select a business unit…'}</option>
           <option value={NEW_HOSPITAL}>+ New hospital (no Business Unit yet)</option>
           {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
         </select>
       </Field>
-      {isNew && (
-        <Field label="New Hospital Name" required>
+      {isNew ? (
+        <Field label="New Hospital Name" required hint="Pick the Business Unit above once it exists">
           <input className="input" value={name} onChange={(e) => type(e.target.value)} maxLength={200} placeholder='For example "Andalusia New Capital Hospital"' autoFocus={!typed} />
         </Field>
+      ) : (
+        <Field label="Region" hint="From the Business Unit">
+          <input className="input" value={region ?? ''} placeholder="—" readOnly aria-readonly="true" tabIndex={-1} />
+        </Field>
       )}
-    </div>
+    </>
   )
 }
 
@@ -205,7 +208,7 @@ function CreateProjectDrawer({ open, projects, onClose, onCreated }: CreateProps
         <Field label="Project Name" required>
           <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={200} autoFocus />
         </Field>
-        <HospitalField value={unit?.id ?? ''} onChange={(u) => { setUnit(u); setErr(undefined) }} />
+        <div className="form-row"><HospitalField value={unit?.id ?? ''} onChange={(u) => { setUnit(u); setErr(undefined) }} /></div>
         <div className="form-row">
           <Field label="Project Type">
             <Select value={f.projectType} onChange={(v) => set('projectType', v)} map={ProjectType} />
@@ -296,12 +299,14 @@ function ProjectSetup({ project, onNavigate, toast }: { project: Project; onNavi
         { label: 'Status Done', done: isDone(project.approvalStatus) },
       ]} />
       <form className="form-grid card-body" onSubmit={save} noValidate>
-        <HospitalField
-          value={unit?.id ?? project.businessUnitId ?? ''} typed={project.businessUnitId ? undefined : project.hospital}
-          onChange={(u) => { setUnit(u); setSaved(false); setErr(undefined) }}
-        />
         <div className="form-row three">
+          <HospitalField
+            value={unit?.id ?? project.businessUnitId ?? ''} typed={project.businessUnitId ? undefined : project.hospital}
+            onChange={(u) => { setUnit(u); setSaved(false); setErr(undefined) }}
+          />
           <Field label="Project Code" hint="Assigned automatically"><input className="input" value={project.code || 'Assigned on save'} readOnly aria-readonly="true" tabIndex={-1} /></Field>
+        </div>
+        <div className="form-row three">
           <Field label="Design Revision" hint={f.revision ? 'The approved design revision' : 'Not set yet — enter the approved revision'}><input className="input" value={f.revision} onChange={(e) => set('revision', e.target.value)} placeholder='For example "R02"' maxLength={50} /></Field>
           <Field label="Status" hint={f.approval === String(APPROVAL.Done) ? 'Done freezes this project’s Budget prices on save' : 'Pending: Budget follows the latest approved prices'}>
             <select className="input" value={f.approval} onChange={(e) => set('approval', e.target.value)}>

@@ -158,16 +158,22 @@ export async function listProjects(): Promise<Project[]> {
   return unwrap(res, 'Load projects').map((x) => toProject(x, regions))
 }
 
-/** Active business units, each with its region. */
-export async function listBusinessUnits(): Promise<BusinessUnitRef[]> {
+/** cr603_application_tag value marking the business units that are hospitals in the planning system. */
+export const PLANNING_SYSTEM_TAG = 989230004
+
+/** Active business units, each with its region and whether it carries the Planning System tag (a hospital). */
+export async function listBusinessUnits(): Promise<(BusinessUnitRef & { hospital: boolean })[]> {
   const rows = unwrap(await getAllRows(BusinessunitsService, {
-    select: ['businessunitid', 'name', '_cr603_region_value'], filter: 'isdisabled eq false', orderBy: ['name asc'],
+    select: ['businessunitid', 'name', '_cr603_region_value', 'cr603_application_tag'], filter: 'isdisabled eq false', orderBy: ['name asc'],
   }), 'Load business units')
   return rows.map((x) => {
     const r = x as unknown as Row
+    // A multi-select choice comes back as "v1,v2,…".
+    const tags = String(r.cr603_application_tag ?? '').split(',').map((v) => Number(v.trim()))
     return {
       id: str(r, 'businessunitid'), name: str(r, 'name'),
       region: str(r, 'cr603_regionname') || str(r, '_cr603_region_value@OData.Community.Display.V1.FormattedValue'),
+      hospital: tags.includes(PLANNING_SYSTEM_TAG),
     }
   })
 }

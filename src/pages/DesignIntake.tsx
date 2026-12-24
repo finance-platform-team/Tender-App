@@ -81,15 +81,19 @@ const MODES: { id: CreationMode; label: string; hint: string }[] = [
 
 interface CreateProps { open: boolean; projects: Project[]; onClose: () => void; onCreated: () => void }
 
-/** Business units that belong to a region; the rest are organisational groupings, not places with a hospital. */
-function useHospitals() {
-  const [units, setUnits] = useState<BusinessUnitRef[]>()
+/** Hospitals: business units tagged "Planning System"; groupings (Centers, Clinics, regions) and test units are left out. */
+function useHospitals(current: string) {
+  const [all, setAll] = useState<(BusinessUnitRef & { hospital: boolean })[]>()
   const [error, setError] = useState<string>()
   useEffect(() => {
     let alive = true
-    listBusinessUnits().then((u) => { if (alive) setUnits(u.filter((x) => x.region)) }).catch((e) => { if (alive) setError((e as Error).message) })
+    listBusinessUnits().then((u) => { if (alive) setAll(u) }).catch((e) => { if (alive) setError((e as Error).message) })
     return () => { alive = false }
   }, [])
+  // The unit a project is already linked to stays listed even without the tag; with no tagged unit at all,
+  // fall back to every unit that has a region rather than an empty list.
+  const tagged = all?.some((u) => u.hospital)
+  const units = all?.filter((u) => (tagged ? u.hospital : !!u.region) || u.id === current)
   return { units, error }
 }
 
@@ -100,7 +104,7 @@ const NEW_HOSPITAL = '__new'
  * `typed` is a hospital already saved without a Business Unit: it opens as that name until a unit is picked.
  */
 function HospitalField({ value, onChange, typed }: { value: string; onChange: (u: BusinessUnitRef | undefined) => void; typed?: string }) {
-  const { units, error } = useHospitals()
+  const { units, error } = useHospitals(value)
   const [isNew, setIsNew] = useState(!value && !!typed)
   const [name, setName] = useState(typed ?? '')
   const region = units?.find((u) => u.id === value)?.region
@@ -117,7 +121,7 @@ function HospitalField({ value, onChange, typed }: { value: string; onChange: (u
         <select className="input select-below" value={isNew ? NEW_HOSPITAL : value} onChange={(e) => pick(e.target.value)} disabled={!units && !error}>
           <option value="">{!units && !error ? 'Loading…' : 'Select a business unit…'}</option>
           <option value={NEW_HOSPITAL}>+ New hospital (no Business Unit yet)</option>
-          {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.region}</option>)}
+          {(units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
       </Field>
       {isNew ? (
